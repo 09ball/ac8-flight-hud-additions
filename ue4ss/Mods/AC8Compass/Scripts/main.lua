@@ -46,6 +46,8 @@ local cfg = {
     CardinalSize = 30,
     HeadingSize  = 28,
     ShowHeading  = 1,
+    ShowInCockpit     = 0,   -- the cockpit view has its own compass
+    ShowInFirstPerson = 0,   -- so does the first-person (HUD only) view
     UpdateMs     = 16,
 }
 
@@ -161,6 +163,53 @@ local function getPlayerPlane()
         player.pawnIsPlane = pawn:GetFullName():find('PlayerPlane', 1, true) ~= nil
     end
     return pawn, player.pawnIsPlane
+end
+
+--------------------------------------------------------------------------------------------------
+-- Camera view
+--
+-- The aircraft's LiveCameraViewComponent holds its three flight cameras (third-person, cockpit and
+-- first-person "HUD only"); the active one has bIsActive set. The cockpit and first-person views
+-- have a compass of their own, so the tape is only shown where it's missing.
+--------------------------------------------------------------------------------------------------
+
+local camera = { view = nil, pawnAddress = nil, lastSearch = -1000 }
+
+local function findCameraView(pawn)
+    local class = StaticFindObject('/Script/Live.LiveCameraViewComponent')
+    local view = valid(class) and try(function() return pawn:GetComponentByClass(class) end)
+    if valid(view) then return view end
+    -- Fallback: search all of them once and match the owner.
+    local address = pawn:GetAddress()
+    for _, v in ipairs(FindAllOf('LiveCameraViewComponent') or {}) do
+        local owner = try(function() return v:GetOwner() end)
+        if valid(v) and valid(owner) and owner:GetAddress() == address then return v end
+    end
+end
+
+-- 'ThirdPerson', 'Cockpit', 'FirstPerson', or nil if it can't be told.
+local function getCameraMode(pawn)
+    if camera.pawnAddress ~= player.pawnAddress or not valid(camera.view) then
+        if camera.pawnAddress == player.pawnAddress and frame - camera.lastSearch < 120 then return nil end
+        camera.pawnAddress, camera.lastSearch = player.pawnAddress, frame
+        camera.view = findCameraView(pawn)
+        if not valid(camera.view) then return nil end
+    end
+    local view = camera.view
+    local function active(field)
+        return try(function()
+            local cam = view[field]
+            return cam:IsValid() and cam.bIsActive
+        end)
+    end
+    if active('CachedCockpitCamera') then return 'Cockpit' end
+    if active('CachedFirstPersonCamera') then return 'FirstPerson' end
+    if active('CachedThirdPersonCamera') then return 'ThirdPerson' end
+end
+
+local function hiddenInView(mode)
+    return (mode == 'Cockpit' and cfg.ShowInCockpit == 0)
+        or (mode == 'FirstPerson' and cfg.ShowInFirstPerson == 0)
 end
 
 -- Compass heading of the aircraft's nose, 0-360 (0 = north, 90 = east).
@@ -545,6 +594,9 @@ local function tick()
         applyPlacement()
     end
 
+    -- Hidden in camera views that already have a compass (checked every 3rd frame).
+    if frame % 3 == 0 then ui.hiddenByView = hiddenInView(getCameraMode(pawn)) end
+    if ui.hiddenByView then hideCompass(); return end
     showCompass()
 
     local heading = getHeading(pawn)
