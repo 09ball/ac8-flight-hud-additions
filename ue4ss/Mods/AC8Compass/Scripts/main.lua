@@ -12,7 +12,8 @@
     - Built inside the game's own HUD widget, using the ALT readout's font, colour and shadow,
       so it looks native and hides/scales together with the rest of the HUD.
     - Read-only: it only reads the aircraft's direction and changes nothing in the game.
-    - Position, size and look are set in config.ini next to this folder.
+    - Player placement: press F7 in flight, hold T/F/G/H to move, hold + / - to resize,
+      R to reset, F7 again to save. Settings live in config.ini next to this folder.
 ]]
 
 local MOD_NAME = 'AC8Compass'
@@ -39,6 +40,8 @@ local cfg = {
     PosX         = DEFAULT_PLACEMENT.PosX,
     PosY         = DEFAULT_PLACEMENT.PosY,
     Scale        = DEFAULT_PLACEMENT.Scale,
+    MoveSpeed    = 150,   -- placement: HUD pixels per second while a key is held
+    MoveStep     = 10,    -- placement: per-press step, only if held keys can't be detected
     LabelSize    = 22,
     CardinalSize = 30,
     HeadingSize  = 28,
@@ -62,6 +65,43 @@ local function loadConfig()
             end
         end
     end
+end
+
+-- Writes PosX / PosY / Scale back into config.ini, keeping every other line and comment as is.
+local function savePlacement()
+    cfg.PosX  = math.floor(cfg.PosX + 0.5)
+    cfg.PosY  = math.floor(cfg.PosY + 0.5)
+    cfg.Scale = math.floor(cfg.Scale * 100 + 0.5) / 100
+    local values = {
+        PosX  = string.format('%d', cfg.PosX),
+        PosY  = string.format('%d', cfg.PosY),
+        Scale = string.format('%.2f', cfg.Scale),
+    }
+
+    local text = ''
+    local f = io.open(CONFIG, 'r')
+    if f then text = f:read('*a'); f:close() end
+
+    local lines, written = {}, {}
+    for line in (text .. '\n'):gmatch('([^\n]*)\n') do
+        line = line:gsub('\r$', '')
+        local key = line:match('^%s*(%w+)%s*=')
+        if key and values[key] then
+            line = key .. ' = ' .. values[key]
+            written[key] = true
+        end
+        lines[#lines + 1] = line
+    end
+    while #lines > 0 and lines[#lines] == '' do lines[#lines] = nil end
+    for _, key in ipairs({ 'PosX', 'PosY', 'Scale' }) do
+        if not written[key] then lines[#lines + 1] = key .. ' = ' .. values[key] end
+    end
+
+    local out = io.open(CONFIG, 'w')
+    if not out then log('Could not write config.ini'); return end
+    out:write(table.concat(lines, '\n'), '\n')   -- text mode: Windows adds the \r itself
+    out:close()
+    log(string.format('Placement saved: PosX=%d PosY=%d Scale=%.2f', cfg.PosX, cfg.PosY, cfg.Scale))
 end
 
 loadConfig()
@@ -144,12 +184,13 @@ local Y_HEADING      = Y_LABEL + cfg.CardinalSize + 10
 local HEIGHT         = Y_HEADING + cfg.HeadingSize + 12
 local CARDINALS      = { [0] = 'N', [45] = 'NE', [90] = 'E', [135] = 'SE',
                          [180] = 'S', [225] = 'SW', [270] = 'W', [315] = 'NW' }
+local PLACEMENT_HELP = 'COMPASS PLACEMENT   T/F/G/H: move   + / -: size   R: reset   F7: save'
 
 --------------------------------------------------------------------------------------------------
 -- Building the tape inside the game's HUD
 --------------------------------------------------------------------------------------------------
 
-local ui = {}            -- box, boxSlot, anchor, marks, heading, visible, ...
+local ui = {}            -- box, boxSlot, anchor, marks, heading, hint, hintSlot, visible, ...
 local style = {}         -- font / colour / shadow copied from the HUD's ALT label
 local builds, lastBuildAttempt = 0, -1000
 
@@ -287,6 +328,18 @@ local function buildTape()
         ui.heading = addText('AC8CHeading', cfg.HeadingSize, WIDTH / 2, Y_HEADING)
     end
 
+    -- Placement-mode help line. Lives outside the box so it isn't clipped; hidden until F7.
+    pcall(function()
+        local hint = newWidget('/Script/UMG.TextBlock', 'AC8CHint')
+        hint:SetText(FText(PLACEMENT_HELP))
+        applyStyle(hint, 18)
+        local slot = root:AddChildToCanvas(hint)
+        anchorTopCentre(slot)
+        pcall(function() slot:SetAutoSize(true) end)
+        hint:SetVisibility(VIS_COLLAPSED)
+        ui.hint, ui.hintSlot = hint, slot
+    end)
+
     ui.box, ui.boxSlot, ui.anchor = box, boxSlot, label
     ui.visible, ui.lastHeading, ui.headingText = true, nil, nil
     log(string.format('Compass built (%d marks)', #ui.marks))
@@ -344,10 +397,11 @@ local function drawTape(heading)
 end
 
 --------------------------------------------------------------------------------------------------
--- Placement
+-- Placement mode
 --------------------------------------------------------------------------------------------------
 
--- Puts the tape at PosX / PosY (its top centre, in HUD pixels) and applies Scale.
+local placing = false
+
 local function applyPlacement()
     if valid(ui.boxSlot) then
         pcall(function() ui.boxSlot:SetPosition({ X = cfg.PosX, Y = cfg.PosY }) end)
@@ -355,7 +409,103 @@ local function applyPlacement()
     if valid(ui.box) then
         pcall(function() ui.box:SetRenderScale({ X = cfg.Scale, Y = cfg.Scale }) end)
     end
+    if valid(ui.hintSlot) then
+        pcall(function() ui.hintSlot:SetPosition({ X = cfg.PosX, Y = cfg.PosY + HEIGHT * cfg.Scale + 6 }) end)
+    end
+    if valid(ui.hint) then
+        pcall(function() ui.hint:SetVisibility(placing and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
+    end
 end
+
+local function clampScale(s) return math.max(0.5, math.min(2, s)) end
+
+-- Held keys are read every frame through the game's own input state, so holding a key keeps the
+-- compass moving (3x faster after holding for a moment).
+local HELD_KEYS = {
+    { name = 'T', dy = -1 }, { name = 'G', dy = 1 }, { name = 'F', dx = -1 }, { name = 'H', dx = 1 },
+    { name = 'Equals', ds = 1 }, { name = 'Add', ds = 1 },
+    { name = 'Hyphen', ds = -1 }, { name = 'Subtract', ds = -1 },
+}
+for _, k in ipairs(HELD_KEYS) do k.key = { KeyName = FName(k.name) } end
+
+local heldInputWorks = false   -- becomes true once the game answers a held-key query
+local heldFrames = 0
+
+local function updateHeldKeys()
+    if not placing then heldFrames = 0; return end
+    local pc = player.controller
+    if not valid(pc) then return end
+
+    local dx, dy, ds = 0, 0, 0
+    for _, k in ipairs(HELD_KEYS) do
+        local down = try(function() return pc:IsInputKeyDown(k.key) end)
+        if type(down) == 'boolean' then heldInputWorks = true end
+        if down then
+            dx, dy, ds = dx + (k.dx or 0), dy + (k.dy or 0), ds + (k.ds or 0)
+        end
+    end
+    if dx == 0 and dy == 0 and ds == 0 then heldFrames = 0; return end
+
+    heldFrames = heldFrames + 1
+    local dt = cfg.UpdateMs / 1000
+    local speed = cfg.MoveSpeed * (heldFrames * dt > 0.6 and 3 or 1)
+    cfg.PosX = cfg.PosX + dx * speed * dt
+    cfg.PosY = cfg.PosY + dy * speed * dt
+    if ds ~= 0 then cfg.Scale = clampScale(cfg.Scale + ds * 0.6 * dt) end
+    applyPlacement()
+end
+
+-- Key binds run outside the game thread; hop onto it before touching widgets.
+local function onKey(fn)
+    return function()
+        ExecuteInGameThread(function()
+            local ok, err = pcall(fn)
+            if not ok then log('Placement error: ' .. tostring(err)) end
+        end)
+    end
+end
+
+local function togglePlacement()
+    if not valid(ui.box) then log('F7: start a mission first, the compass is not on screen yet'); return end
+    placing = not placing
+    if not placing then savePlacement() end
+    applyPlacement()
+end
+
+local function resetPlacement()
+    if not placing then return end
+    cfg.PosX, cfg.PosY, cfg.Scale = DEFAULT_PLACEMENT.PosX, DEFAULT_PLACEMENT.PosY, DEFAULT_PLACEMENT.Scale
+    applyPlacement()
+end
+
+-- One step per key press: only used when held keys can't be read.
+local function stepMove(dx, dy)
+    return onKey(function()
+        if not placing or heldInputWorks then return end
+        cfg.PosX = cfg.PosX + dx * cfg.MoveStep
+        cfg.PosY = cfg.PosY + dy * cfg.MoveStep
+        applyPlacement()
+    end)
+end
+
+local function stepResize(d)
+    return onKey(function()
+        if not placing or heldInputWorks then return end
+        cfg.Scale = clampScale(math.floor((cfg.Scale + d) * 20 + 0.5) / 20)
+        applyPlacement()
+    end)
+end
+
+RegisterKeyBind(Key.F7, onKey(togglePlacement))
+RegisterKeyBind(Key.R, onKey(resetPlacement))
+RegisterKeyBind(Key.T, stepMove(0, -1))
+RegisterKeyBind(Key.G, stepMove(0, 1))
+RegisterKeyBind(Key.F, stepMove(-1, 0))
+RegisterKeyBind(Key.H, stepMove(1, 0))
+pcall(function() RegisterKeyBind(Key.OEM_PLUS, stepResize(0.05)) end)
+pcall(function() RegisterKeyBind(Key.OEM_MINUS, stepResize(-0.05)) end)
+pcall(function() RegisterKeyBind(Key.ADD, stepResize(0.05)) end)
+pcall(function() RegisterKeyBind(Key.SUBTRACT, stepResize(-0.05)) end)
 
 --------------------------------------------------------------------------------------------------
 -- Main loop
@@ -364,6 +514,7 @@ end
 local function hideCompass()
     if ui.visible then
         if valid(ui.box) then pcall(function() ui.box:SetVisibility(VIS_COLLAPSED) end) end
+        if valid(ui.hint) then pcall(function() ui.hint:SetVisibility(VIS_COLLAPSED) end) end
     end
     ui.visible = false
 end
@@ -371,6 +522,7 @@ end
 local function showCompass()
     if ui.visible then return end
     pcall(function() ui.box:SetVisibility(VIS_HIT_TEST_INVISIBLE) end)
+    if placing and valid(ui.hint) then pcall(function() ui.hint:SetVisibility(VIS_HIT_TEST_INVISIBLE) end) end
     ui.visible = true
 end
 
@@ -379,9 +531,12 @@ local function tick()
 
     local pawn, isPlane = getPlayerPlane()
     if not (pawn and isPlane) then
+        if placing then placing = false; savePlacement() end   -- mission ended mid-placement
         hideCompass()
         return
     end
+
+    updateHeldKeys()
 
     -- The HUD is rebuilt for every mission; rebuild the tape whenever it's gone.
     if not (valid(ui.box) and valid(ui.anchor)) then
@@ -409,4 +564,4 @@ do
     end)
 end
 
-log(string.format('Ready v1.0.0 (%d px tape, %d degrees visible)', WIDTH, cfg.SpanDeg))
+log(string.format('Ready v1.0.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))
