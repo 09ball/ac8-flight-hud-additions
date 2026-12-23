@@ -1,0 +1,412 @@
+--[[
+    HUD Compass for ACE COMBAT 8                                                 v1.0.0
+    A UE4SS Lua mod.
+
+    Adds a sliding heading tape to the flight HUD:
+
+                              |
+         |  '  '  |  '  '  |  '  '  |  '  '  |
+         SE     150     165     S      195
+                             180
+
+    - Built inside the game's own HUD widget, using the ALT readout's font, colour and shadow,
+      so it looks native and hides/scales together with the rest of the HUD.
+    - Read-only: it only reads the aircraft's direction and changes nothing in the game.
+    - Position, size and look are set in config.ini next to this folder.
+]]
+
+local MOD_NAME = 'AC8Compass'
+local MOD_DIR  = assert(debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])'))
+local CONFIG   = MOD_DIR .. '../config.ini'
+
+local function log(msg) print('[' .. MOD_NAME .. '] ' .. msg .. '\n') end
+
+-- UMG ESlateVisibility values
+local VIS_COLLAPSED = 1
+local VIS_HIT_TEST_INVISIBLE = 3
+
+--------------------------------------------------------------------------------------------------
+-- Configuration
+--------------------------------------------------------------------------------------------------
+
+-- Default spot: centred, just below the crosshair.
+local DEFAULT_PLACEMENT = { PosX = 0, PosY = 580, Scale = 1 }
+
+local cfg = {
+    NorthOffset  = 90,    -- the game's world X axis points east; +90 makes the tape match the mini map
+    Width        = 760,   -- tape width (HUD pixels)
+    SpanDeg      = 100,   -- degrees visible across the tape
+    PosX         = DEFAULT_PLACEMENT.PosX,
+    PosY         = DEFAULT_PLACEMENT.PosY,
+    Scale        = DEFAULT_PLACEMENT.Scale,
+    LabelSize    = 22,
+    CardinalSize = 30,
+    HeadingSize  = 28,
+    ShowHeading  = 1,
+    UpdateMs     = 16,
+}
+
+local function loadConfig()
+    local f = io.open(CONFIG, 'r')
+    if not f then log('config.ini not found, using defaults'); return end
+    local text = f:read('*a'):gsub('^\239\187\191', '')   -- strip a UTF-8 BOM if present
+    f:close()
+    for raw in text:gmatch('[^\r\n]+') do
+        local line = raw:match('^%s*(.-)%s*$')
+        if line ~= '' and not line:match('^[#;%[]') then
+            local key, value = line:match('^(%w+)%s*=%s*(%-?[%d%.]+)$')
+            if key and cfg[key] ~= nil and tonumber(value) then
+                cfg[key] = tonumber(value)
+            else
+                log('Ignoring unknown config line: ' .. line)
+            end
+        end
+    end
+end
+
+loadConfig()
+
+--------------------------------------------------------------------------------------------------
+-- Helpers
+--------------------------------------------------------------------------------------------------
+
+local function valid(obj)
+    local ok, result = pcall(function() return obj and obj:IsValid() end)
+    return ok and result
+end
+
+-- Runs fn and returns its result, or nil if it raised an error.
+local function try(fn)
+    local ok, result = pcall(fn)
+    if ok then return result end
+end
+
+local function findClass(path)
+    return assert(StaticFindObject(path), 'class not found: ' .. path)
+end
+
+-- Frame counter; also used to rate-limit expensive searches.
+local frame = 0
+
+--------------------------------------------------------------------------------------------------
+-- Player aircraft
+--
+-- FindAllOf has to walk every object in memory on this game, so the player controller is found
+-- once and reused, and searched for again (at most once a second) only after it's gone.
+--------------------------------------------------------------------------------------------------
+
+local player = { controller = nil, lastSearch = -1000, pawnAddress = nil, pawnIsPlane = false }
+
+-- Returns the player's pawn and whether it's an aircraft (not a menu or cutscene pawn).
+local function getPlayerPlane()
+    if not valid(player.controller) then
+        player.controller = nil
+        if frame - player.lastSearch < 60 then return nil end
+        player.lastSearch = frame
+        for _, pc in ipairs(FindAllOf('PlayerController') or {}) do
+            if valid(pc) and not pc:GetFullName():find('Default__', 1, true) then
+                player.controller = pc
+                break
+            end
+        end
+        if not player.controller then return nil end
+    end
+
+    local pawn = try(function() return player.controller.Pawn end)
+    if not valid(pawn) then return nil end
+
+    local address = pawn:GetAddress()
+    if address ~= player.pawnAddress then
+        player.pawnAddress = address
+        player.pawnIsPlane = pawn:GetFullName():find('PlayerPlane', 1, true) ~= nil
+    end
+    return pawn, player.pawnIsPlane
+end
+
+-- Compass heading of the aircraft's nose, 0-360 (0 = north, 90 = east).
+-- Unreal yaw is 0 along +X and grows clockwise seen from above, like a compass.
+local function getHeading(pawn)
+    local f = pawn:GetActorForwardVector()
+    return (math.deg(math.atan(f.Y, f.X)) + cfg.NorthOffset) % 360
+end
+
+--------------------------------------------------------------------------------------------------
+-- Tape layout (in HUD pixels, inside the compass box)
+--------------------------------------------------------------------------------------------------
+
+local WIDTH          = cfg.Width
+local HALF_SPAN      = cfg.SpanDeg / 2
+local PX_PER_DEGREE  = WIDTH / cfg.SpanDeg
+local Y_POINTER      = 0
+local Y_TICK         = 24
+local Y_LABEL        = 44
+local Y_HEADING      = Y_LABEL + cfg.CardinalSize + 10
+local HEIGHT         = Y_HEADING + cfg.HeadingSize + 12
+local CARDINALS      = { [0] = 'N', [45] = 'NE', [90] = 'E', [135] = 'SE',
+                         [180] = 'S', [225] = 'SW', [270] = 'W', [315] = 'NW' }
+
+--------------------------------------------------------------------------------------------------
+-- Building the tape inside the game's HUD
+--------------------------------------------------------------------------------------------------
+
+local ui = {}            -- box, boxSlot, anchor, marks, heading, visible, ...
+local style = {}         -- font / colour / shadow copied from the HUD's ALT label
+local builds, lastBuildAttempt = 0, -1000
+
+-- The "ALT" label of the flight HUD: used as the style reference and to find the HUD's root panel.
+local function findAltitudeLabel()
+    for _, tb in ipairs(FindAllOf('TextBlock') or {}) do
+        if valid(tb) and try(function() return tb:GetFName():ToString() end) == 'AltitudeText' then
+            local name = tb:GetFullName()
+            if name:find('WBP_ChroniclePersistent', 1, true) and not name:find('Default__', 1, true) then
+                return tb
+            end
+        end
+    end
+end
+
+-- The topmost CanvasPanel above the label in the same HUD widget: the HUD's full-screen root.
+local function findHudRoot(label)
+    local root, widget = nil, label
+    for _ = 1, 12 do
+        local slot = try(function() return widget.Slot end)
+        if not valid(slot) then break end
+        local parent = try(function() return slot.Parent end)
+        if not valid(parent) then break end
+        if try(function() return parent:GetClass():GetFName():ToString() end) == 'CanvasPanel' then
+            root = parent
+        end
+        widget = parent
+    end
+    return root
+end
+
+local function copyStyle(label)
+    style.font = label.Font
+    style.color = { R = 0.08, G = 1, B = 0.05, A = 1 }   -- HUD green, if the label can't be read
+    pcall(function()
+        local c = label.ColorAndOpacity.SpecifiedColor
+        style.color = { R = c.R, G = c.G, B = c.B, A = c.A }
+    end)
+    pcall(function()
+        local s = label.ShadowOffset
+        style.shadowOffset = { X = s.X, Y = s.Y }
+    end)
+    pcall(function()
+        local s = label.ShadowColorAndOpacity
+        style.shadowColor = { R = s.R, G = s.G, B = s.B, A = s.A }
+    end)
+end
+
+local function applyStyle(text, size)
+    pcall(function() text:SetFont(style.font) end)
+    pcall(function() local f = text.Font; f.Size = size; text:SetFont(f) end)
+    pcall(function() text:SetColorAndOpacity({ SpecifiedColor = style.color, ColorUseRule = 0 }) end)
+    if style.shadowOffset then pcall(function() text:SetShadowOffset(style.shadowOffset) end) end
+    if style.shadowColor then pcall(function() text:SetShadowColorAndOpacity(style.shadowColor) end) end
+end
+
+-- Anchors a canvas slot to the top centre of its panel; the slot's position is its top centre.
+local function anchorTopCentre(slot)
+    pcall(function() slot:SetAnchors({ Minimum = { X = 0.5, Y = 0 }, Maximum = { X = 0.5, Y = 0 } }) end)
+    pcall(function() slot:SetAlignment({ X = 0.5, Y = 0 }) end)
+end
+
+local function buildTape()
+    if frame - lastBuildAttempt < 120 then return false end   -- search the HUD at most every ~2 s
+    lastBuildAttempt = frame
+
+    local label = findAltitudeLabel()
+    if not label then return false end
+    local root = findHudRoot(label)
+    if not root then log('HUD root panel not found'); return false end
+
+    builds = builds + 1
+    local outer = root:GetOuter()
+    copyStyle(label)
+
+    local function newWidget(classPath, name)
+        return StaticConstructObject(findClass(classPath), outer, FName(name .. '_' .. builds))
+    end
+
+    -- The box holding the tape. It clips its contents, so marks slide in and out at the edges.
+    local box = newWidget('/Script/UMG.CanvasPanel', 'AC8CompassBox')
+    local boxSlot = root:AddChildToCanvas(box)
+    anchorTopCentre(boxSlot)
+    pcall(function() boxSlot:SetAutoSize(false) end)
+    pcall(function() boxSlot:SetSize({ X = WIDTH, Y = HEIGHT }) end)
+    pcall(function() box:SetClipping(1) end)                          -- ClipToBounds
+    pcall(function() box:SetVisibility(VIS_HIT_TEST_INVISIBLE) end)
+    pcall(function() box:SetRenderTransformPivot({ X = 0.5, Y = 0 }) end)  -- scale from top centre
+
+    local function addText(name, size, x, y)
+        local text = newWidget('/Script/UMG.TextBlock', name)
+        text:SetText(FText(''))
+        applyStyle(text, size)
+        local slot = box:AddChildToCanvas(text)
+        pcall(function() slot:SetAutoSize(true) end)
+        pcall(function() slot:SetAlignment({ X = 0.5, Y = 0 }) end)
+        pcall(function() slot:SetPosition({ X = x, Y = y }) end)
+        return text, slot
+    end
+
+    local function addBar(name, w, h, x, y)
+        local image = newWidget('/Script/UMG.Image', name)   -- an Image with no texture is a solid box
+        pcall(function() image:SetColorAndOpacity(style.color) end)
+        local slot = box:AddChildToCanvas(image)
+        pcall(function() slot:SetAutoSize(false) end)
+        pcall(function() slot:SetSize({ X = w, Y = h }) end)
+        pcall(function() slot:SetAlignment({ X = 0.5, Y = 0 }) end)
+        pcall(function() slot:SetPosition({ X = x, Y = y }) end)
+        return image, slot
+    end
+
+    -- A tick every 5 degrees; every 15 degrees a longer tick with a number or direction letter.
+    ui.marks = {}
+    for deg = 0, 355, 5 do
+        local major = deg % 15 == 0 or CARDINALS[deg] ~= nil
+        local mark = { deg = deg }
+        mark.barY = Y_TICK + (major and 0 or 3)
+        mark.bar, mark.barSlot = addBar('AC8CTick' .. deg, major and 3 or 2, major and 14 or 8, -100, mark.barY)
+        pcall(function() mark.bar:SetVisibility(VIS_COLLAPSED) end)
+        if major then
+            local cardinal = CARDINALS[deg]
+            mark.labelY = cardinal and Y_LABEL - 4 or Y_LABEL
+            mark.label, mark.labelSlot = addText('AC8CLabel' .. deg,
+                cardinal and cfg.CardinalSize or cfg.LabelSize, -100, mark.labelY)
+            mark.label:SetText(FText(cardinal or tostring(deg)))
+            pcall(function() mark.label:SetVisibility(VIS_COLLAPSED) end)
+        end
+        ui.marks[#ui.marks + 1] = mark
+    end
+
+    -- Centre pointer, and the current heading underneath.
+    addBar('AC8CPointer', 4, Y_TICK + 16 - Y_POINTER, WIDTH / 2, Y_POINTER)
+    ui.heading = nil
+    if cfg.ShowHeading ~= 0 then
+        ui.heading = addText('AC8CHeading', cfg.HeadingSize, WIDTH / 2, Y_HEADING)
+    end
+
+    ui.box, ui.boxSlot, ui.anchor = box, boxSlot, label
+    ui.visible, ui.lastHeading, ui.headingText = true, nil, nil
+    log(string.format('Compass built (%d marks)', #ui.marks))
+    return true
+end
+
+--------------------------------------------------------------------------------------------------
+-- Drawing
+--------------------------------------------------------------------------------------------------
+
+local function setMarkVisible(mark, on)
+    if mark.shown == on then return end
+    mark.shown = on
+    local v = on and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED
+    pcall(function() mark.bar:SetVisibility(v) end)
+    if mark.label then pcall(function() mark.label:SetVisibility(v) end) end
+end
+
+-- Slides every mark to its place for the given heading. Widgets are only touched when their
+-- position, opacity or visibility actually changes.
+local function drawTape(heading)
+    for _, mark in ipairs(ui.marks) do
+        local offset = (mark.deg - heading + 540) % 360 - 180   -- -180..180, positive = right
+        if math.abs(offset) > HALF_SPAN + 3 then
+            setMarkVisible(mark, false)
+        else
+            local x = math.floor(WIDTH / 2 + offset * PX_PER_DEGREE + 0.5)
+            if x ~= mark.x then
+                mark.x = x
+                pcall(function() mark.barSlot:SetPosition({ X = x, Y = mark.barY }) end)
+                if mark.labelSlot then
+                    pcall(function() mark.labelSlot:SetPosition({ X = x, Y = mark.labelY }) end)
+                end
+            end
+
+            -- Fade out towards both ends of the tape.
+            local opacity = math.max(0, math.min(1, (HALF_SPAN - math.abs(offset)) / (HALF_SPAN * 0.35)))
+            opacity = math.floor(opacity * 10 + 0.5) / 10
+            if opacity ~= mark.opacity then
+                mark.opacity = opacity
+                pcall(function() mark.bar:SetRenderOpacity(opacity) end)
+                if mark.label then pcall(function() mark.label:SetRenderOpacity(opacity) end) end
+            end
+            setMarkVisible(mark, true)
+        end
+    end
+
+    if ui.heading then
+        local text = string.format('%03d', math.floor(heading + 0.5) % 360)
+        if text ~= ui.headingText then
+            ui.heading:SetText(FText(text))
+            ui.headingText = text
+        end
+    end
+end
+
+--------------------------------------------------------------------------------------------------
+-- Placement
+--------------------------------------------------------------------------------------------------
+
+-- Puts the tape at PosX / PosY (its top centre, in HUD pixels) and applies Scale.
+local function applyPlacement()
+    if valid(ui.boxSlot) then
+        pcall(function() ui.boxSlot:SetPosition({ X = cfg.PosX, Y = cfg.PosY }) end)
+    end
+    if valid(ui.box) then
+        pcall(function() ui.box:SetRenderScale({ X = cfg.Scale, Y = cfg.Scale }) end)
+    end
+end
+
+--------------------------------------------------------------------------------------------------
+-- Main loop
+--------------------------------------------------------------------------------------------------
+
+local function hideCompass()
+    if ui.visible then
+        if valid(ui.box) then pcall(function() ui.box:SetVisibility(VIS_COLLAPSED) end) end
+    end
+    ui.visible = false
+end
+
+local function showCompass()
+    if ui.visible then return end
+    pcall(function() ui.box:SetVisibility(VIS_HIT_TEST_INVISIBLE) end)
+    ui.visible = true
+end
+
+local function tick()
+    frame = frame + 1
+
+    local pawn, isPlane = getPlayerPlane()
+    if not (pawn and isPlane) then
+        hideCompass()
+        return
+    end
+
+    -- The HUD is rebuilt for every mission; rebuild the tape whenever it's gone.
+    if not (valid(ui.box) and valid(ui.anchor)) then
+        ui.box = nil
+        if not buildTape() then return end
+        applyPlacement()
+    end
+
+    showCompass()
+
+    local heading = getHeading(pawn)
+    if ui.lastHeading and math.abs(heading - ui.lastHeading) < 0.05 then return end
+    ui.lastHeading = heading
+    drawTape(heading)
+end
+
+do
+    local lastError
+    LoopInGameThreadWithDelay(math.max(1, math.floor(cfg.UpdateMs)), function()
+        local ok, err = pcall(tick)
+        if not ok and tostring(err) ~= lastError then
+            lastError = tostring(err)
+            log('Error: ' .. lastError)
+        end
+    end)
+end
+
+log(string.format('Ready v1.0.0 (%d px tape, %d degrees visible)', WIDTH, cfg.SpanDeg))
