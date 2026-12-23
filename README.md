@@ -21,7 +21,7 @@ you can read your heading at a glance, the same way you read speed and altitude.
 Drag the downloaded zip onto the launcher window, then play Modded. Updating works the same
 way: drag the newer zip onto the launcher.
 
-### By hand
+### Manually
 
 1. Install UE4SS for ACE COMBAT 8 if you haven't already.
 2. Copy the `ue4ss` folder from this download into
@@ -34,7 +34,7 @@ mod off.
 
 ## Moving and resizing the compass
 
-While flying a mission:
+While doing a mission:
 
 | Key | Action |
 |---|---|
@@ -68,8 +68,25 @@ Restart the game after editing `config.ini` by hand.
 ## Notes
 
 - Intended for the single-player campaign. Use mods in online modes at your own risk.
-- If the compass doesn't appear, check `Game\Binaries\Win64\ue4ss\UE4SS.log` for lines starting
-  with `[AC8Compass]`.
+
+## If the compass doesn't appear
+
+1. Make sure you're in the **third-person view**. The compass hides itself in the cockpit and
+   first-person views on purpose.
+2. Open `Game\Binaries\Win64\ue4ss\UE4SS.log` in a text editor and look for lines starting with
+   `[AC8Compass]`:
+
+   | What the log says | What it means | What to do |
+   |---|---|---|
+   | No `[AC8Compass]` lines at all | UE4SS didn't load the mod | Check that `enabled.txt` is in `ue4ss\Mods\AC8Compass\`, or that the mod is switched on in ACE8 Mod Launcher. |
+   | `Ready v1.0.0 ...` but no `Compass built` | The mod is running but hasn't found the flight HUD | Start a mission and fly for a few seconds. If it still doesn't appear, a game update may have changed the HUD. |
+   | `HUD root panel not found` | The game's HUD layout is different from the tested version | Most likely a game update. Please report it. |
+   | `Error: ...` | Something went wrong | Please report it, with the error line. |
+
+3. To report a problem, open an issue at
+   [github.com/09ball/ac8-hud-compass/issues](https://github.com/09ball/ac8-hud-compass/issues)
+   or post in the Nexus comments. Include the `[AC8Compass]` lines from the log, your game
+   version, and how you installed the mod (launcher or manually).
 
 ## How it works
 
