@@ -27,7 +27,7 @@ way: drag the newer zip onto the launcher.
 2. Copy the `ue4ss` folder from this download into
    `ACE COMBAT 8\Game\Binaries\Win64\` and allow it to merge.
    The mod should end up in `Game\Binaries\Win64\ue4ss\Mods\AC8Compass\`.
-3. Start the game and fly a mission. The compass appears just below the crosshair.
+3. Start the game and fly a mission. The compass appears just above the crosshair.
 
 To uninstall, delete the `AC8Compass` folder, or delete `enabled.txt` inside it to turn the
 mod off.
@@ -55,7 +55,7 @@ The keys only move the compass while placement mode is on. Placement is saved to
 | `NorthOffset` | 90 | Heading calibration. Already matches the mini map. |
 | `Width` | 760 | Tape width in HUD pixels. |
 | `SpanDeg` | 100 | How many degrees are visible across the tape. |
-| `PosX` / `PosY` | 0 / 580 | Position: pixels from the screen centre / from the top. |
+| `PosX` / `PosY` | 0 / 580 | Position from the screen centre / from the top, in the game's HUD units (not exactly screen pixels). Easiest to set in-game with F7. |
 | `Scale` | 1 | Overall size, 0.5 to 2. |
 | `MoveSpeed` | 150 | Placement speed when holding a key (pixels per second). |
 | `LabelSize` / `CardinalSize` / `HeadingSize` | 22 / 30 / 28 | Text sizes. |

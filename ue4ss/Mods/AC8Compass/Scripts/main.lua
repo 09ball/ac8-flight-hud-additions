@@ -30,7 +30,7 @@ local VIS_HIT_TEST_INVISIBLE = 3
 -- Configuration
 --------------------------------------------------------------------------------------------------
 
--- Default spot: centred, just below the crosshair.
+-- Default spot: centred, just above the crosshair.
 local DEFAULT_PLACEMENT = { PosX = 0, PosY = 580, Scale = 1 }
 
 local cfg = {
