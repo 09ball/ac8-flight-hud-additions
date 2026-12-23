@@ -1,7 +1,11 @@
 # HUD Compass for ACE COMBAT 8
 
+![The compass sliding along the top of the HUD during a turn](media/compass.gif)
+
 ACE COMBAT 8 only shows directions on the mini map. This mod adds a compass to the HUD itself, so
 you can read your heading at a glance, the same way you read speed and altitude.
+
+![The compass on the flight HUD, heading west](media/screenshot_flight.png)
 
 ## Requirements
 
@@ -33,6 +37,8 @@ While flying a mission:
 | **R** | Back to the default spot and size |
 
 The keys only move the compass while placement mode is on. Placement is saved to `config.ini`.
+
+![Placement mode, with the help line under the compass](media/screenshot_placement.png)
 
 ## Settings (`config.ini`)
 
