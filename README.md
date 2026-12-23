@@ -1,4 +1,4 @@
-# HUD Compass for ACE COMBAT 8
+# Third-Person HUD Compass for ACE COMBAT 8
 
 ![The compass sliding along the top of the HUD during a turn](media/compass.gif)
 

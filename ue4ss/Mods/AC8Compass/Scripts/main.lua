@@ -1,5 +1,5 @@
 --[[
-    HUD Compass for ACE COMBAT 8                                                 v1.0.0
+    Third-Person HUD Compass for ACE COMBAT 8                                    v1.0.0
     A UE4SS Lua mod.
 
     Adds a sliding heading tape to the flight HUD:
