@@ -15,6 +15,13 @@ you can read your heading at a glance, the same way you read speed and altitude.
 
 ## Installation
 
+### With ACE8 Mod Launcher
+
+Drag the downloaded zip onto the launcher window, then play Modded. Updating works the same
+way: drag the newer zip onto the launcher.
+
+### By hand
+
 1. Install UE4SS for ACE COMBAT 8 if you haven't already.
 2. Copy the `ue4ss` folder from this download into
    `ACE COMBAT 8\Game\Binaries\Win64\` and allow it to merge.
