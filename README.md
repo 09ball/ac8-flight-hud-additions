@@ -1,0 +1,79 @@
+# HUD Compass for ACE COMBAT 8
+
+ACE COMBAT 8 only shows directions on the mini map. This mod adds a compass to the HUD itself, so
+you can read your heading at a glance, the same way you read speed and altitude.
+
+## Requirements
+
+- ACE COMBAT 8 (PC, Steam). Tested on game version 1.1.2.0, Steam build 26581806. Later game
+  updates may change the HUD and break the mod.
+- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) installed for ACE COMBAT 8. Tested with UE4SS v3.0.1.
+
+## Installation
+
+1. Install UE4SS for ACE COMBAT 8 if you haven't already.
+2. Copy the `ue4ss` folder from this download into
+   `ACE COMBAT 8\Game\Binaries\Win64\` and allow it to merge.
+   The mod should end up in `Game\Binaries\Win64\ue4ss\Mods\AC8Compass\`.
+3. Start the game and fly a mission. The compass appears just below the crosshair.
+
+To uninstall, delete the `AC8Compass` folder, or delete `enabled.txt` inside it to turn the
+mod off.
+
+## Moving and resizing the compass
+
+While flying a mission:
+
+| Key | Action |
+|---|---|
+| **F7** | Enter / leave placement mode (leaving saves) |
+| **Hold T / G** | Move up / down |
+| **Hold F / H** | Move left / right |
+| **Hold + / -** | Bigger / smaller |
+| **R** | Back to the default spot and size |
+
+The keys only move the compass while placement mode is on. Placement is saved to `config.ini`.
+
+## Settings (`config.ini`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `NorthOffset` | 90 | Heading calibration. Already matches the mini map. |
+| `Width` | 760 | Tape width in HUD pixels. |
+| `SpanDeg` | 100 | How many degrees are visible across the tape. |
+| `PosX` / `PosY` | 0 / 580 | Position: pixels from the screen centre / from the top. |
+| `Scale` | 1 | Overall size, 0.5 to 2. |
+| `MoveSpeed` | 150 | Placement speed when holding a key (pixels per second). |
+| `LabelSize` / `CardinalSize` / `HeadingSize` | 22 / 30 / 28 | Text sizes. |
+| `ShowHeading` | 1 | Show the heading number under the tape (0 = hide). |
+| `ShowInCockpit` / `ShowInFirstPerson` | 0 / 0 | Also show the tape in those camera views (1 = show). |
+| `UpdateMs` | 16 | Refresh interval in milliseconds. Raise to 33 on slower PCs. |
+
+Restart the game after editing `config.ini` by hand.
+
+## Notes
+
+- Intended for the single-player campaign. Use mods in online modes at your own risk.
+- If the compass doesn't appear, check `Game\Binaries\Win64\ue4ss\UE4SS.log` for lines starting
+  with `[AC8Compass]`.
+
+## How it works
+
+The mod is a single UE4SS Lua script. When a mission's HUD appears, it finds the HUD's "ALT"
+label and walks up the widget tree to the HUD's full-screen root panel. It then builds the tape
+there from standard UMG widgets: a clipping canvas, thin `Image` bars for the ticks and `TextBlock`s
+for the labels. Every frame it reads the aircraft's forward vector, turns it into a compass heading
+and slides the marks into place. It only touches a widget when its position, opacity or visibility
+actually changes.
+
+UE4SS's object lookup has to scan every object in memory in this game, so the player controller
+is looked up once and cached rather than searched for every frame.
+
+## Credits
+
+- Mod by **09ball**
+- Built with [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS)
+
+## License
+
+MIT. See `LICENSE`.
