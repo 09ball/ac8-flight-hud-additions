@@ -2,7 +2,8 @@
 
 ![The compass sliding along the top of the HUD during a turn](media/compass.gif)
 
-ACE COMBAT 8 only shows directions on the mini map. This mod adds a compass to the HUD itself, so
+In the third-person view, ACE COMBAT 8 only shows directions on the mini map; the cockpit and
+first-person views are the only ones with a compass. This mod adds one to the third-person HUD, so
 you can read your heading at a glance, the same way you read speed and altitude.
 
 ![The compass on the flight HUD, heading west](media/screenshot_flight.png)
