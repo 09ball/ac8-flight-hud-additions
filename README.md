@@ -117,7 +117,7 @@ Restart the game after editing `config.ini` by hand.
    | `Error: ...` | Something went wrong | Please report it, with the error line. |
 
 3. To report a problem, open an issue at
-   [github.com/09ball/ac8-hud-compass/issues](https://github.com/09ball/ac8-hud-compass/issues)
+   [github.com/09ball/ac8-third-person-flight-hud/issues](https://github.com/09ball/ac8-third-person-flight-hud/issues)
    or post in the Nexus comments. Include the `[AC8Compass]` lines from the log, your game
    version, and how you installed the mod (launcher or manually).
 
