@@ -1,15 +1,15 @@
-# Third-Person HUD Compass for ACE COMBAT 8
+# Third-Person Flight HUD for ACE COMBAT 8
 
 ![The compass sliding along the top of the HUD during a turn](media/compass.gif)
 
-In the third-person view, ACE COMBAT 8 only shows directions on the mini map; the cockpit and
-first-person views are the only ones with a compass. This mod adds one to the third-person HUD, so
-you can read your heading at a glance, the same way you read speed and altitude.
+The third-person view in ACE COMBAT 8 has no compass (directions are only on the mini map) and no
+pitch ladder. This mod adds both to the third-person HUD, in the game's own font and colour.
 
-It also adds a **pitch ladder** around the crosshair: a horizon line and a rung every 10°, tilting
-with your bank, with a fixed "W" marking where your nose points. Rungs below the horizon are dashed,
-so even inside a cloud or upside down you can tell where the ground is. Press **F8** to show or hide
-it.
+- **Compass:** a sliding heading tape just above the crosshair, so you can read your heading at a
+  glance, the same way you read speed and altitude.
+- **Pitch ladder:** a horizon line and a rung every 10°, tilting with your bank, with a fixed "W"
+  marking where your nose points. Rungs below the horizon are dashed, so even inside a cloud or
+  upside down you can tell where the ground is. Press **F8** to show or hide it.
 
 ![The compass on the flight HUD, heading west](media/screenshot_flight.png)
 
@@ -32,7 +32,7 @@ way: drag the newer zip onto the launcher.
 2. Copy the `ue4ss` folder from this download into
    `ACE COMBAT 8\Game\Binaries\Win64\` and allow it to merge.
    The mod should end up in `Game\Binaries\Win64\ue4ss\Mods\AC8Compass\`.
-3. Start the game and fly a mission. The compass appears just above the crosshair.
+3. Start the game and fly a mission. The compass appears just above the crosshair, with the pitch`n   ladder around it.
 
 To uninstall, delete the `AC8Compass` folder, or delete `enabled.txt` inside it to turn the
 mod off.
@@ -84,10 +84,11 @@ Restart the game after editing `config.ini` by hand.
 
 - Intended for the single-player campaign. Use mods in online modes at your own risk.
 
-## If the compass doesn't appear
+## If the compass or ladder doesn't appear
 
-1. Make sure you're in the **third-person view**. The compass hides itself in the cockpit and
-   first-person views on purpose.
+1. Make sure you're in the **third-person view**. The compass and ladder hide themselves in the
+   cockpit and first-person views on purpose. If only the ladder is missing,
+   press **F8**.
 2. Open `Game\Binaries\Win64\ue4ss\UE4SS.log` in a text editor and look for lines starting with
    `[AC8Compass]`:
 
