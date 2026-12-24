@@ -1641,7 +1641,7 @@ local MENU_FIELDS = {
       toCfg = function(v) return v == 'alpha' and 1 or 0 end,
       fromCfg = function(n) return n == 1 and 'alpha' or 'aoa' end },
     { id = 'gmeter', key = 'ShowGMeter', section = 'flight', type = 'boolean', label = 'G meter',
-      description = 'An approximation for a realistic feel: scaled for the arcade flight model and capped at 9 G. Not an exact reading, and not the game\'s raw G.' },
+      description = 'Approximate: scaled for the arcade flight model and capped at 9 G. Not meant to be realistic or accurate, and not the game\'s raw G.' },
     { id = 'gmeter_scale', key = 'GMeterScale', section = 'flight', type = 'number', label = 'G meter scale',
       description = 'How much of the game\'s turning G is shown. Higher reads more G in the same turn.',
       min = 0.05, max = 1, step = 0.05, control = 'slider' },

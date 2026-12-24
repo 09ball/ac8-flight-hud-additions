@@ -17,7 +17,7 @@ cockpit and first-person views too.
 - **Flight data** next to SPEED and ALT:
   - **M:** Mach number, from your speed and the speed of sound at your altitude.
   - **α:** angle of attack, the angle between your nose and the direction you're actually flying.
-  - **G:** G meter, an approximation for a realistic feel (see [the note below](#about-the-g-meter)).
+  - **G:** G meter, approximate (see [the note below](#about-the-g-meter)).
   - **A/B:** a boxed light above SPEED while the afterburner is lit.
   - **VS:** vertical speed above ALT, in m/s or ft/min.
 - **Weapon and flare status** under ALT, read from the game's weapon panel: `MSL RDY 2/2`,
@@ -193,15 +193,14 @@ Restart the game after editing `config.ini` by hand. Each line is explained in t
 ## About the G meter
 
 ACE COMBAT's arcade flight model turns far harder than a real aircraft, so its raw G reaches
-20 G and more in hard turns. The G meter is meant to **feel** realistic, not to be an exact
-reading. It keeps gravity's part real (level flight reads 1.0, inverted -1.0) and scales the
-manoeuvring part by `GMeterScale` (0.25 by default). Above 5 G it bends smoothly toward 9 G and
-never passes it, roughly a modern fighter's limit.
+20 G and more in hard turns. That's why the G meter shows an **approximate**, scaled value instead. It
+doesn't aim to be realistic or accurate: it only gives a rough sense of how hard you're pulling,
+in a familiar range. It keeps gravity's part as it is (level flight reads 1.0, inverted -1.0),
+scales the manoeuvring part by `GMeterScale` (0.25 by default), and above 5 G bends smoothly
+toward 9 G without passing it.
 
-So the numbers stay in a believable range and rise and fall with how hard you pull, but they're
-an approximation. They don't try to match what a real aircraft would pull in the same manoeuvre,
-and they're **not the game's raw G**. Set `GMeterScale = 1` and `GMeterCurve = 0` to see the raw
-value.
+It doesn't try to match what a real aircraft would pull in the same manoeuvre, and it's **not the
+game's raw G**. Set `GMeterScale = 1` and `GMeterCurve = 0` to see the raw value.
 
 Mach, angle of attack and vertical speed are not approximated: they're the real values from the
 aircraft's speed, direction and altitude.
