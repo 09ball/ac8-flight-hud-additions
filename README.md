@@ -139,13 +139,14 @@ is looked up once and cached rather than searched for every frame.
 
 ## Changelog
 
-- **1.1.0:** Pitch ladder and "W" nose marker around the crosshair (suggested by a Nexus user).
+- **1.1.0:** Pitch ladder and "W" nose marker around the crosshair (suggested by MidnightRider00 on Nexus).
   F8 shows / hides the ladder, F9 the compass. Renamed to Third-Person Flight HUD.
 - **1.0.0:** First release.
 
 ## Credits
 
 - Mod by **09ball**
+- Pitch ladder idea: **MidnightRider00**
 - Built with [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS)
 
 ## License
