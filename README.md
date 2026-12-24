@@ -232,7 +232,7 @@ your aircraft moves in the game, which isn't always how a real aircraft would fl
    | `Error: ...` | Something went wrong | Please report it, with the error line. |
 
 3. To report a problem, open an issue at
-   [github.com/09ball/ac8-third-person-flight-hud/issues](https://github.com/09ball/ac8-third-person-flight-hud/issues)
+   [github.com/09ball/ac8-flight-hud-additions/issues](https://github.com/09ball/ac8-flight-hud-additions/issues)
    or post in the Nexus comments. Include the `[AC8Compass]` lines from the log, your game
    version, and how you installed the mod (launcher or manually).
 
