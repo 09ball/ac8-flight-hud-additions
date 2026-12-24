@@ -16,7 +16,7 @@
       so it looks native and hides/scales together with the rest of the HUD.
     - Read-only: it only reads the aircraft's direction and changes nothing in the game.
     - Player placement: press F7 in flight, hold T/F/G/H to move, hold + / - to resize,
-      R to reset, F7 again to save. F8 shows / hides the pitch ladder.
+      R to reset, F7 again to save. F8 shows / hides the pitch ladder, F9 the compass.
       Settings live in config.ini next to this folder.
 ]]
 
@@ -52,7 +52,8 @@ local cfg = {
     ShowHeading  = 1,
     ShowInCockpit     = 0,   -- the cockpit view has its own compass
     ShowInFirstPerson = 0,   -- so does the first-person (HUD only) view
-    ShowLadder        = 1,   -- pitch ladder around the crosshair
+    ShowCompass       = 1,   -- heading tape (F9 switches it in-game)
+    ShowLadder        = 1,   -- pitch ladder around the crosshair (F8 switches it in-game)
     LadderPxPerDeg    = 12,  -- HUD pixels per degree of pitch
     LadderGap         = 70,  -- empty space each side of the crosshair
     LadderRung        = 110, -- length of each half-rung
@@ -84,9 +85,9 @@ local function loadConfig()
     end
 end
 
--- Writes PosX / PosY / Scale / ShowLadder back into config.ini, keeping every other line and
--- comment as is.
-local SAVED_KEYS = { 'PosX', 'PosY', 'Scale', 'ShowLadder' }
+-- Writes PosX / PosY / Scale / ShowCompass / ShowLadder back into config.ini, keeping every other
+-- line and comment as is.
+local SAVED_KEYS = { 'PosX', 'PosY', 'Scale', 'ShowCompass', 'ShowLadder' }
 local function saveSettings()
     cfg.PosX  = math.floor(cfg.PosX + 0.5)
     cfg.PosY  = math.floor(cfg.PosY + 0.5)
@@ -95,6 +96,7 @@ local function saveSettings()
         PosX       = string.format('%d', cfg.PosX),
         PosY       = string.format('%d', cfg.PosY),
         Scale      = string.format('%.2f', cfg.Scale),
+        ShowCompass = cfg.ShowCompass ~= 0 and '1' or '0',
         ShowLadder = cfg.ShowLadder ~= 0 and '1' or '0',
     }
 
@@ -121,8 +123,8 @@ local function saveSettings()
     if not out then log('Could not write config.ini'); return end
     out:write(table.concat(lines, '\n'), '\n')   -- text mode: Windows adds the \r itself
     out:close()
-    log(string.format('Settings saved: PosX=%d PosY=%d Scale=%.2f ShowLadder=%s',
-        cfg.PosX, cfg.PosY, cfg.Scale, values.ShowLadder))
+    log(string.format('Settings saved: PosX=%d PosY=%d Scale=%.2f ShowCompass=%s ShowLadder=%s',
+        cfg.PosX, cfg.PosY, cfg.Scale, values.ShowCompass, values.ShowLadder))
 end
 
 loadConfig()
@@ -568,7 +570,9 @@ local function buildTape()
     if not ok then log('Pitch ladder failed: ' .. tostring(err)) end
 
     ui.box, ui.boxSlot, ui.anchor = box, boxSlot, label
-    ui.visible, ui.lastHeading, ui.headingText = true, nil, nil
+    -- nil = new widgets whose visibility hasn't been set yet: the main loop's next show / hide
+    -- applies everything, including the F8 / F9 choices.
+    ui.visible, ui.lastHeading, ui.headingText = nil, nil, nil
     log(string.format('Compass built (%d marks)', #ui.marks))
     return true
 end
@@ -633,6 +637,13 @@ local function drawLadder(pitch, roll)
     if not ui.ladderRoll or math.abs(roll - ui.ladderRoll) >= 0.1 then
         ui.ladderRoll = roll
         pcall(function() ui.ladder:SetRenderTransformAngle(-roll) end)
+    end
+end
+
+-- Shows or hides the compass tape.
+local function setTapeVisible(on)
+    if valid(ui.box) then
+        pcall(function() ui.box:SetVisibility(on and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
     end
 end
 
@@ -715,6 +726,10 @@ end
 local function togglePlacement()
     if not valid(ui.box) then log('F7: start a mission first, the compass is not on screen yet'); return end
     placing = not placing
+    if placing and cfg.ShowCompass == 0 then   -- can't place it while it's hidden: bring it back
+        cfg.ShowCompass, ui.lastHeading = 1, nil
+        if ui.visible then setTapeVisible(true) end
+    end
     if not placing then saveSettings() end
     applyPlacement()
 end
@@ -751,8 +766,21 @@ local function toggleLadder()
     saveSettings()
 end
 
+-- F9: show / hide the compass (saved). Hiding it also leaves placement mode.
+local function toggleCompass()
+    cfg.ShowCompass = cfg.ShowCompass ~= 0 and 0 or 1
+    if cfg.ShowCompass == 0 and placing then
+        placing = false
+        applyPlacement()   -- hides the help line
+    end
+    if ui.visible then setTapeVisible(cfg.ShowCompass ~= 0) end
+    ui.lastHeading = nil   -- redraw from scratch when it comes back
+    saveSettings()
+end
+
 RegisterKeyBind(Key.F7, onKey(togglePlacement))
 RegisterKeyBind(Key.F8, onKey(toggleLadder))
+RegisterKeyBind(Key.F9, onKey(toggleCompass))
 RegisterKeyBind(Key.R, onKey(resetPlacement))
 RegisterKeyBind(Key.T, stepMove(0, -1))
 RegisterKeyBind(Key.G, stepMove(0, 1))
@@ -768,7 +796,7 @@ pcall(function() RegisterKeyBind(Key.SUBTRACT, stepResize(-0.05)) end)
 --------------------------------------------------------------------------------------------------
 
 local function hideCompass()
-    if ui.visible then
+    if ui.visible ~= false then
         if valid(ui.box) then pcall(function() ui.box:SetVisibility(VIS_COLLAPSED) end) end
         if valid(ui.hint) then pcall(function() ui.hint:SetVisibility(VIS_COLLAPSED) end) end
         setLadderVisible(false)
@@ -777,8 +805,8 @@ local function hideCompass()
 end
 
 local function showCompass()
-    if ui.visible then return end
-    pcall(function() ui.box:SetVisibility(VIS_HIT_TEST_INVISIBLE) end)
+    if ui.visible == true then return end
+    setTapeVisible(cfg.ShowCompass ~= 0)
     setLadderVisible(cfg.ShowLadder ~= 0)
     if placing and valid(ui.hint) then pcall(function() ui.hint:SetVisibility(VIS_HIT_TEST_INVISIBLE) end) end
     ui.visible = true
@@ -810,6 +838,7 @@ local function tick()
 
     if ui.ladder and cfg.ShowLadder ~= 0 then drawLadder(getAttitude(pawn)) end
 
+    if cfg.ShowCompass == 0 then return end
     local heading = getHeading(pawn)
     if ui.lastHeading and math.abs(heading - ui.lastHeading) < 0.05 then return end
     ui.lastHeading = heading

@@ -6,7 +6,7 @@ The third-person view in ACE COMBAT 8 has no compass (directions are only on the
 pitch ladder. This mod adds both to the third-person HUD, in the game's own font and colour.
 
 - **Compass:** a sliding heading tape just above the crosshair, so you can read your heading at a
-  glance, the same way you read speed and altitude.
+  glance, the same way you read speed and altitude. Press **F9** to show or hide it.
 - **Pitch ladder:** a horizon line and a rung every 10°, tilting with your bank, with a fixed "W"
   marking where your nose points. Rungs below the horizon are dashed, so even inside a cloud or
   upside down you can tell where the ground is. Press **F8** to show or hide it.
@@ -53,9 +53,10 @@ While doing a mission:
 | **Hold + / -** | Bigger / smaller |
 | **R** | Back to the default spot and size |
 | **F8** | Show / hide the pitch ladder (works any time) |
+| **F9** | Show / hide the compass (works any time) |
 
-T/F/G/H, + / - and R only do something while placement mode is on. Placement and the F8 choice are
-saved to `config.ini`.
+T/F/G/H, + / - and R only do something while placement mode is on. Placement and the F8 / F9
+choices are saved to `config.ini`.
 
 ![Placement mode, with the help line under the compass](media/screenshot_placement.png)
 
@@ -70,6 +71,7 @@ saved to `config.ini`.
 | `Scale` | 1 | Overall size, 0.5 to 2. |
 | `MoveSpeed` | 150 | Placement speed when holding a key (pixels per second). |
 | `LabelSize` / `CardinalSize` / `HeadingSize` | 22 / 30 / 28 | Text sizes. |
+| `ShowCompass` | 1 | Show the compass (0 = hide). F9 switches it in-game and updates this line. |
 | `ShowHeading` | 1 | Show the heading number under the tape (0 = hide). |
 | `ShowInCockpit` / `ShowInFirstPerson` | 0 / 0 | Also show the compass and ladder in those camera views (1 = show). |
 | `ShowLadder` | 1 | Show the pitch ladder (0 = hide). F8 switches it in-game and updates this line. |
@@ -91,8 +93,8 @@ Restart the game after editing `config.ini` by hand.
 ## If the compass or ladder doesn't appear
 
 1. Make sure you're in the **third-person view**. The compass and ladder hide themselves in the
-   cockpit and first-person views on purpose. If only the ladder is missing,
-   press **F8**.
+   cockpit and first-person views on purpose. If only the ladder or the compass
+   is missing, press **F8** or **F9**.
 2. Open `Game\Binaries\Win64\ue4ss\UE4SS.log` in a text editor and look for lines starting with
    `[AC8Compass]`:
 
@@ -127,6 +129,7 @@ is looked up once and cached rather than searched for every frame.
 ## Changelog
 
 - **1.1.0:** Pitch ladder and "W" nose marker around the crosshair (suggested by a Nexus user).
+  F8 shows / hides the ladder, F9 the compass. Renamed to Third-Person Flight HUD.
 - **1.0.0:** First release.
 
 ## Credits
