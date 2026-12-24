@@ -1,6 +1,6 @@
 # Flight HUD Additions for ACE COMBAT 8
 
-Formerly **Third-Person Flight HUD**.
+Formerly **Third-Person Flight HUD** and **Third-Person HUD Compass**.
 
 ![Rolling into a dive through a cloud: the dashed rungs keep showing which way is down](media/flight_hud.gif)
 
@@ -202,8 +202,9 @@ toward 9 G without passing it.
 It doesn't try to match what a real aircraft would pull in the same manoeuvre, and it's **not the
 game's raw G**. Set `GMeterScale = 1` and `GMeterCurve = 0` to see the raw value.
 
-Mach, angle of attack and vertical speed are not approximated: they're the real values from the
-aircraft's speed, direction and altitude.
+Mach, angle of attack and vertical speed aren't scaled: they're calculated directly from the
+game's own flight data (Mach uses the standard atmosphere's speed of sound). They describe how
+your aircraft moves in the game, which isn't always how a real aircraft would fly.
 
 ## Notes
 
