@@ -41,9 +41,20 @@ way: drag the newer zip onto the launcher.
 To uninstall, delete the `AC8Compass` folder, or delete `enabled.txt` inside it to turn the
 mod off.
 
-## Moving and resizing the compass
+## Keys
 
-While doing a mission:
+All keys work while doing a mission, and every change is saved to `config.ini`.
+
+### Showing and hiding
+
+| Key | Action |
+|---|---|
+| **F8** | Show / hide the pitch ladder |
+| **F9** | Show / hide the compass |
+
+### Moving and resizing the compass
+
+F7 only moves the **compass**. The pitch ladder always stays centred on the crosshair.
 
 | Key | Action |
 |---|---|
@@ -52,11 +63,9 @@ While doing a mission:
 | **Hold F / H** | Move left / right |
 | **Hold + / -** | Bigger / smaller |
 | **R** | Back to the default spot and size |
-| **F8** | Show / hide the pitch ladder (works any time) |
-| **F9** | Show / hide the compass (works any time) |
 
-T/F/G/H, + / - and R only do something while placement mode is on. Placement and the F8 / F9
-choices are saved to `config.ini`.
+T/F/G/H, + / - and R only do something while placement mode is on. If the compass is hidden, F7
+brings it back.
 
 ![Placement mode, with the help line under the compass](media/screenshot_placement.png)
 
