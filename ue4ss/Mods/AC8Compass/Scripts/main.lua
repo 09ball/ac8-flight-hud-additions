@@ -1,5 +1,5 @@
 --[[
-    Third-Person Flight HUD for ACE COMBAT 8                                     v1.1.0
+    Flight HUD Additions for ACE COMBAT 8 (formerly Third-Person Flight HUD)     v1.2.0
     A UE4SS Lua mod.
 
     Adds a sliding heading tape to the flight HUD:
@@ -14,10 +14,14 @@
 
     - Built inside the game's own HUD widget, using the ALT readout's font, colour and shadow,
       so it looks native and hides/scales together with the rest of the HUD.
-    - Read-only: it only reads the aircraft's direction and changes nothing in the game.
+    - Read-only: it only reads the aircraft's flight data and the game's HUD, and changes nothing
+      in the game itself.
     - Player placement: press F7 in flight, hold T/F/G/H to move, hold + / - to resize,
       R to reset, F7 again to save. F8 shows / hides the pitch ladder, F9 the compass.
-      Settings live in config.ini next to this folder.
+    - Flight data by SPEED (Mach, angle of attack, G, A/B) and ALT (vertical speed), and weapon /
+      flare status under ALT.
+    - Settings live in config.ini next to this folder. If "Simple Mod Settings" (AC8ModSettings)
+      is installed, the main switches can also be changed in-game under Mod Settings.
 ]]
 
 local MOD_NAME = 'AC8Compass'
@@ -50,8 +54,14 @@ local cfg = {
     CardinalSize = 30,
     HeadingSize  = 28,
     ShowHeading  = 1,
-    ShowInCockpit     = 0,   -- the cockpit view has its own compass
-    ShowInFirstPerson = 0,   -- so does the first-person (HUD only) view
+    -- Per camera view (the cockpit and first-person views have a HUD of their own, so nothing
+    -- shows there by default): 1 = also show that part in that view. ...Sway = move with the
+    -- game's HUD sway there, like SPEED / ALT.
+    CockpitCompass = 0, CockpitLadder = 0, CockpitMach = 0, CockpitAoA = 0, CockpitGMeter = 0,
+    CockpitVSI = 0, CockpitAB = 0, CockpitWeapons = 0, CockpitFlares = 0, CockpitSway = 1,
+    FirstPersonCompass = 0, FirstPersonLadder = 0, FirstPersonMach = 0, FirstPersonAoA = 0,
+    FirstPersonGMeter = 0, FirstPersonVSI = 0, FirstPersonAB = 0, FirstPersonWeapons = 0,
+    FirstPersonFlares = 0, FirstPersonSway = 1,
     ShowCompass       = 1,   -- heading tape (F9 switches it in-game)
     ShowLadder        = 1,   -- pitch ladder around the crosshair (F8 switches it in-game)
     LadderPxPerDeg    = 12,  -- HUD pixels per degree of pitch
@@ -62,6 +72,47 @@ local cfg = {
     LadderLabelSize   = 20,
     LadderOpacity     = 0.85,
     LadderCameraRoll  = 1,   -- 1 = tilt with the camera (matches the screen), 0 = with the aircraft
+    -- Side stacks: the lines on each side fill from the top, so switched-off ones leave no gap.
+    FlightDataX       = -532,-- SPEED side: the numbers' RIGHT edge (SPEED box tip), from the screen centre
+    FlightDataY       = 1125,-- SPEED side: top of the first line, from the top of the screen (HUD units)
+    WeaponsX          = 532, -- ALT side: where the names start (ALT box tip), from the screen centre
+    WeaponsY          = 1125,-- ALT side: top of the first line
+    LineSpacing       = 60,  -- from one line's top to the next, both sides
+    ShowMach          = 1,   -- Mach number (SPEED side, line 1)
+    ShowAoA           = 1,   -- Angle of attack (SPEED side, next line)
+    AoASmoothing      = 0.20,-- seconds
+    AoALabel          = 1,   -- 1 = the Greek alpha, 0 = "AOA" (if the HUD font lacks alpha)
+    SideLabelGap      = 140, -- "M" / alpha end this far left of the number's right edge
+    CueInfoX          = 162, -- weapon/flare status starts this far right of the name's start
+    ShowGMeter        = 1,   -- G meter (SPEED side, next line; scaled)
+    GMeterSize        = 36,  -- text size of the SPEED side lines and A/B
+    GMeterSmoothing   = 0.30,-- seconds
+    GMeterScale       = 0.25, -- scales the manoeuvring part only; 1 = the game's real G
+    GMeterCurve       = 1,   -- 1 = soft limit below, 0 = none
+    GMeterKnee        = 5,   -- exact up to here...
+    GMeterMax         = 9,   -- ...then bends toward this, never past it
+    GMeterKneeNeg     = -1,  -- the same for negative G
+    GMeterMin         = -3,
+    ShowThrottle      = 1,   -- Boxed "A/B" above the SPEED label while on afterburner
+    ShowVSI           = 1,   -- Vertical speed (m/s) above the ALT label
+    VSIPosX           = 532, -- where "VS" starts (ALT box tip), from the screen centre (HUD units)
+    VSIPosY           = 930, -- its top, from the top of the screen (HUD units)
+    VSIUnits          = 0,   -- 0 = metres per second, 1 = feet per minute
+    VSIValueX         = 190, -- where the number ends, right of VSIPosX (m/s)
+    VSIValueXFeet     = 270, -- the same for ft/min (longer numbers)
+    VSISmoothing      = 0.30,-- seconds
+    AfterburnerOnDelay  = 2.7, -- cockpit / first-person: seconds of accelerate before A/B lights
+    AfterburnerOffDelay = 1.5, -- and seconds after letting go before it goes out
+    ThrottlePosX      = -532,-- its RIGHT edge (SPEED box tip), from the screen centre (HUD units)
+    ThrottlePosY      = 922, -- its top, from the top of the screen (HUD units): above SPEED
+    ThrottleBoxWidth  = 100,
+    ThrottleBoxHeight = 56,
+    ThrottleBoxLine   = 3,   -- outline thickness
+    ShowWeaponCue     = 1,   -- MSL RDY 2/2 / RLD 3.2 (ALT side, line 1)
+    WeaponCueSize     = 36,  -- text size of the ALT side lines
+    ShowFlareCue      = 1,   -- FLR RDY 2/2 / RLD 12.4 (ALT side, next line)
+    FlashRate         = 3,   -- warning flashes per second (FLR OUT)
+    FlashSeconds      = 3,   -- how long it flashes before staying on; 0 = never flash
     ShowWaterline     = 1,   -- the fixed "W" marking where the nose points
     WaterlineOffsetY  = 0,   -- move it below (+) / above (-) the ladder's centre (the crosshair)
     UpdateMs     = 16,
@@ -83,6 +134,23 @@ local function loadConfig()
             end
         end
     end
+end
+
+-- What's on screen right now. F8 / F9 switch these; settings (config.ini or the Mod Settings
+-- menu) set them. With Mod Settings connected, F8 / F9 only last for the session, because the
+-- menu owns the saved choice.
+local live = { compass = true, ladder = true }
+local function syncLive()
+    live.compass, live.ladder = cfg.ShowCompass ~= 0, cfg.ShowLadder ~= 0
+end
+
+-- The optional Mod Settings menu (see the end of this file). Connected = its saved values have
+-- been delivered, so it, not config.ini, owns the settings it shows.
+local settingsHandle = nil
+local function settingsConnected()
+    if not settingsHandle then return false end
+    local ok, state = pcall(settingsHandle.status)
+    return ok and state == 'ready'
 end
 
 -- Writes PosX / PosY / Scale / ShowCompass / ShowLadder back into config.ini, keeping every other
@@ -128,6 +196,7 @@ local function saveSettings()
 end
 
 loadConfig()
+syncLive()
 
 --------------------------------------------------------------------------------------------------
 -- Helpers
@@ -228,9 +297,25 @@ local function getCameraMode(pawn)
     if active('CachedThirdPersonCamera') then return 'ThirdPerson' end
 end
 
-local function hiddenInView(mode)
-    return (mode == 'Cockpit' and cfg.ShowInCockpit == 0)
-        or (mode == 'FirstPerson' and cfg.ShowInFirstPerson == 0)
+-- Each part of the HUD has its own switch for the cockpit and the first-person view:
+-- Cockpit<Name> / FirstPerson<Name> in config.ini (e.g. CockpitMach). The third-person view (and
+-- any view that can't be told) shows everything that's switched on. ui key -> setting name.
+local VIEW_ITEMS = {
+    { key = 'compass', name = 'Compass', label = 'Compass' },
+    { key = 'ladder', name = 'Ladder', label = 'Pitch ladder and W' },
+    { key = 'mach', name = 'Mach', label = 'Mach number' },
+    { key = 'aoa', name = 'AoA', label = 'Angle of attack' },
+    { key = 'gmeter', name = 'GMeter', label = 'G meter' },
+    { key = 'vsi', name = 'VSI', label = 'Vertical speed' },
+    { key = 'throttle', name = 'AB', label = 'Afterburner (A/B)' },
+    { key = 'cue', name = 'Weapons', label = 'Weapon status' },
+    { key = 'flare', name = 'Flares', label = 'Flare status' },
+}
+local VIEW_PREFIX = { Cockpit = 'Cockpit', FirstPerson = 'FirstPerson' }
+
+local function shownInView(item, mode)
+    local prefix = VIEW_PREFIX[mode]
+    return not prefix or cfg[prefix .. item.name] ~= 0
 end
 
 -- Compass heading of the aircraft's nose, 0-360 (0 = north, 90 = east).
@@ -345,6 +430,13 @@ end
 local function anchorTopCentre(slot)
     pcall(function() slot:SetAnchors({ Minimum = { X = 0.5, Y = 0 }, Maximum = { X = 0.5, Y = 0 } }) end)
     pcall(function() slot:SetAlignment({ X = 0.5, Y = 0 }) end)
+end
+
+-- Anchors a canvas slot to the top centre of its panel, but the slot's position is its top-LEFT
+-- corner (alignX 0, a left-aligned column) or its top-RIGHT corner (alignX 1, right-aligned).
+local function anchorTopEdge(slot, alignX)
+    pcall(function() slot:SetAnchors({ Minimum = { X = 0.5, Y = 0 }, Maximum = { X = 0.5, Y = 0 } }) end)
+    pcall(function() slot:SetAlignment({ X = alignX, Y = 0 }) end)
 end
 
 -- The pitch ladder. A clipping window centred on the crosshair rotates with the bank; inside it a
@@ -564,10 +656,171 @@ local function buildTape()
         ui.hint, ui.hintSlot = hint, slot
     end)
 
+    -- A readout row in fixed columns, so labels and words stay put while the numbers change.
+    -- The row is an empty (0 x 0) panel at (x, y); each column is a text placed relative to it:
+    -- cols[i] = { x = offset, align = 0 (text starts there) or 1 (text ends there) }.
+    -- Showing, hiding and flashing act on the panel, so on the whole row at once.
+    local function newRow(name, x, y, size, cols)
+        local panel = newWidget('/Script/UMG.CanvasPanel', name)
+        local slot = root:AddChildToCanvas(panel)
+        anchorTopEdge(slot, 0)
+        pcall(function() slot:SetAutoSize(false) end)
+        pcall(function() slot:SetSize({ X = 0, Y = 0 }) end)
+        pcall(function() slot:SetPosition({ X = x, Y = y }) end)
+        local parts = {}
+        for i, c in ipairs(cols) do
+            local t = newWidget('/Script/UMG.TextBlock', name .. 'Col' .. i)
+            t:SetText(FText(c.text or ''))
+            applyStyle(t, size)
+            local s = panel:AddChildToCanvas(t)
+            pcall(function() s:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 0, Y = 0 } }) end)
+            pcall(function() s:SetAlignment({ X = c.align, Y = 0 }) end)
+            pcall(function() s:SetAutoSize(true) end)
+            pcall(function() s:SetPosition({ X = c.x, Y = 0 }) end)
+            parts[i] = { w = t, text = c.text or '' }
+        end
+        return panel, parts
+    end
+
+    -- Mach number and angle of attack under the SPEED box: the label ("M", alpha)
+    -- ends SideLabelGap units left of the SPEED tip, the number ends at the tip.
+    ui.mach, ui.machParts, ui.aoa, ui.aoaParts = nil, nil, nil, nil
+    local function sideRow(name, label, x, y)
+        return newRow(name, x, y, cfg.GMeterSize, {
+            { x = -cfg.SideLabelGap, align = 1, text = label },
+            { x = 0, align = 1 },
+        })
+    end
+    -- The lines on each side stack from the top: whatever is switched off leaves no gap.
+    local flightY, weaponsY = cfg.FlightDataY, cfg.WeaponsY
+    local function nextFlightY() local y = flightY; flightY = flightY + cfg.LineSpacing; return y end
+    local function nextWeaponsY() local y = weaponsY; weaponsY = weaponsY + cfg.LineSpacing; return y end
+
+    if cfg.ShowMach ~= 0 then pcall(function()
+        ui.mach, ui.machParts = sideRow('AC8Mach', 'M', cfg.FlightDataX, nextFlightY())
+    end) end
+    if cfg.ShowAoA ~= 0 then pcall(function()
+        ui.aoa, ui.aoaParts = sideRow('AC8AoA', cfg.AoALabel == 1 and '\u{3B1}' or 'AOA', cfg.FlightDataX, nextFlightY())
+    end) end
+
+    -- G meter under the angle of attack, in the same two columns ("G", number).
+    ui.gmeter, ui.gmeterParts = nil, nil
+    if cfg.ShowGMeter ~= 0 then pcall(function()
+        ui.gmeter, ui.gmeterParts = sideRow('AC8GMeter', 'G', cfg.FlightDataX, nextFlightY())
+    end) end
+
+    -- Afterburner indicator: a boxed "A/B" above the SPEED label, like the cockpit's.
+    -- ui.throttle (the outer panel) follows the HUD's show/hide; ui.throttleInner is switched on
+    -- and off with the afterburner.
+    ui.throttle, ui.throttleInner = nil, nil
+    if cfg.ShowThrottle ~= 0 then pcall(function()
+        local w, h, b = cfg.ThrottleBoxWidth, cfg.ThrottleBoxHeight, cfg.ThrottleBoxLine
+        local outerPanel = newWidget('/Script/UMG.CanvasPanel', 'AC8Throttle')
+        local slot = root:AddChildToCanvas(outerPanel)
+        anchorTopEdge(slot, 1)
+        pcall(function() slot:SetAutoSize(false) end)
+        pcall(function() slot:SetSize({ X = w, Y = h }) end)
+        pcall(function() slot:SetPosition({ X = cfg.ThrottlePosX, Y = cfg.ThrottlePosY }) end)
+
+        local inner = newWidget('/Script/UMG.CanvasPanel', 'AC8ThrottleInner')
+        local innerSlot = outerPanel:AddChildToCanvas(inner)
+        pcall(function() innerSlot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } }) end)
+        pcall(function() innerSlot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 }) end)
+
+        local function edge(name, x, y, ew, eh)
+            local image = newWidget('/Script/UMG.Image', name)
+            pcall(function() image:SetColorAndOpacity(style.color) end)
+            local s = inner:AddChildToCanvas(image)
+            pcall(function() s:SetAutoSize(false) end)
+            pcall(function() s:SetSize({ X = ew, Y = eh }) end)
+            pcall(function() s:SetPosition({ X = x, Y = y }) end)
+        end
+        edge('AC8ThrottleTop', 0, 0, w, b)
+        edge('AC8ThrottleBottom', 0, h - b, w, b)
+        edge('AC8ThrottleLeft', 0, 0, b, h)
+        edge('AC8ThrottleRight', w - b, 0, b, h)
+
+        local t = newWidget('/Script/UMG.TextBlock', 'AC8ThrottleText')
+        t:SetText(FText('A/B'))
+        applyStyle(t, cfg.GMeterSize)
+        local ts = inner:AddChildToCanvas(t)
+        pcall(function() ts:SetAnchors({ Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } }) end)
+        pcall(function() ts:SetAlignment({ X = 0.5, Y = 0.5 }) end)
+        pcall(function() ts:SetAutoSize(true) end)
+        pcall(function() ts:SetPosition({ X = 0, Y = 0 }) end)
+
+        inner:SetVisibility(VIS_COLLAPSED)
+        ui.throttle, ui.throttleInner, ui.throttleOn = outerPanel, inner, false
+    end) end
+
+    -- Vertical speed above the ALT label, mirroring A/B above SPEED: "VS" at the ALT box's tip,
+    -- the signed number right-aligned VSIValueX further right, so the digits stay put.
+    ui.vsi, ui.vsiParts = nil, nil
+    if cfg.ShowVSI ~= 0 then pcall(function()
+        ui.vsi, ui.vsiParts = newRow('AC8VSI', cfg.VSIPosX, cfg.VSIPosY, cfg.GMeterSize, {
+            { x = 0, align = 0, text = 'VS' },
+            { x = cfg.VSIUnits == 1 and cfg.VSIValueXFeet or cfg.VSIValueX, align = 1 },
+        })
+    end) end
+
+    -- Weapon cue under the ALT box, fed by the game's own weapon panel
+    -- (WBP_PlayerStateWidget): one reload bar per launcher of the selected weapon (MissilePB*),
+    -- the selection markers (NormalWeaponSel / SpecialWeaponSel / SpecialWeaponSel2), and the
+    -- weapon-switch message (e.g. "SP WEAPON1: QAAM") for the name.
+    -- The weapon panel is scanned straight away (retried every ~2 s if it isn't there yet).
+    ui.cue, ui.cueBars, ui.cueSel, ui.cueMsg, ui.cueScans, ui.cueScanFrame = nil, {}, {}, nil, 0, -1000
+    ui.cueCounts = {}
+    -- Weapon and flare cues in two columns: the name at the ALT box's tip, and the rest
+    -- ("RLD 4.1", "RDY 1/2 3.0", "OUT") starting CueInfoX further right, so it lines up.
+    local function cueRow(name, x, y)
+        return newRow(name, x, y, cfg.WeaponCueSize, {
+            { x = 0, align = 0 },
+            { x = cfg.CueInfoX, align = 0 },
+        })
+    end
+    if cfg.ShowWeaponCue ~= 0 then pcall(function()
+        ui.cue, ui.cueParts = cueRow('AC8WeaponCue', cfg.WeaponsX, nextWeaponsY())
+        -- The weapon names (ui.cueNames) are kept across rebuilds; they're only cleared for a new
+        -- aircraft. The last message is read again, in case it's still the current weapon's.
+        ui.cueText, ui.cueFlash, ui.cueSlot, ui.cueOut, ui.cueLastMsg = nil, { opacity = 1 }, nil, false, nil
+        ui.cueNames = ui.cueNames or {}
+    end) end
+
+    -- Flare cue under the weapon cue, fed by the same panel (FlarePB0/1).
+    ui.flare, ui.flareBars, ui.flareCount = nil, {}, nil
+    if cfg.ShowFlareCue ~= 0 then pcall(function()
+        ui.flare, ui.flareParts = cueRow('AC8FlareCue', cfg.WeaponsX, nextWeaponsY())
+        ui.flareText, ui.flareFlash, ui.flareOut = nil, { opacity = 1 }, false
+    end) end
+
     -- Always built, so F8 can show it at any time; ShowLadder only decides whether it's visible.
     ui.ladder, ui.waterline = nil, nil
     local ok, err = pcall(buildLadder, root, newWidget)
     if not ok then log('Pitch ladder failed: ' .. tostring(err)) end
+
+    -- The panel holding SPEED and ALT ("Altimeter"). In the cockpit and first-person views the
+    -- game sways it with the camera by moving its render translation; followHudSway copies that.
+    ui.swayPanel, ui.swayApplied = nil, nil
+    do
+        local w = label
+        for _ = 1, 10 do
+            local slot = try(function() return w.Slot end)
+            w = valid(slot) and try(function() return slot.Parent end)
+            if not valid(w) then break end
+            if try(function() return w:GetFName():ToString() end) == 'Altimeter' then ui.swayPanel = w; break end
+        end
+        if not ui.swayPanel then
+            for _, p in ipairs(FindAllOf('CanvasPanel') or {}) do
+                if valid(p) and try(function() return p:GetFName():ToString() end) == 'Altimeter' then
+                    local full = p:GetFullName()
+                    if full:find('WBP_ChroniclePersistent', 1, true) and not full:find('Default__', 1, true) then
+                        ui.swayPanel = p; break
+                    end
+                end
+            end
+        end
+        if not ui.swayPanel then log('HUD sway panel not found; readouts stay still in cockpit / first-person') end
+    end
 
     ui.box, ui.boxSlot, ui.anchor = box, boxSlot, label
     -- nil = new widgets whose visibility hasn't been set yet: the main loop's next show / hide
@@ -638,6 +891,398 @@ local function drawLadder(pitch, roll)
         ui.ladderRoll = roll
         pcall(function() ui.ladder:SetRenderTransformAngle(-roll) end)
     end
+end
+
+-- Joins a cue's parts into one line, skipping empty ones: "RLD 4.1", "RDY 1/2 3.0".
+local function cueLine(...)
+    local out = {}
+    for _, s in ipairs({ ... }) do if s ~= '' then out[#out + 1] = s end end
+    return table.concat(out, ' ')
+end
+
+-- Sets the columns of a readout row (see newRow); only texts that changed are written.
+-- A nil text leaves that column as it is.
+local function setRow(parts, ...)
+    if not parts then return end
+    local texts = table.pack(...)
+    for i, p in ipairs(parts) do
+        local text = texts[i]
+        if text ~= nil and text ~= p.text then
+            p.text = text
+            pcall(function() p.w:SetText(FText(text)) end)
+        end
+    end
+end
+
+-- G meter. Load factor along the aircraft's up direction, in two parts:
+--   gravity part:     up.Z (1 level, -1 inverted level, 0 on a knife edge or vertical)
+--   manoeuvring part: (change in velocity per second) . up / g
+-- The game's G is their sum. Unreal units are cm/s.
+--
+-- The arcade flight model exaggerates manoeuvres (hard turns reach 20-30 G, spikes past 100), so
+-- only the manoeuvring part is scaled (GMeterScale); the gravity part stays real. The result
+-- then goes through a soft limit: unchanged between GMeterKneeNeg and GMeterKnee, then bending
+-- smoothly toward GMeterMax / GMeterMin (9 / -3, a modern fighter's limits), never past them.
+local GRAVITY = 980.665
+local gstate = { t = nil, v = nil, m = 0 }
+
+local function tanh(x)                          -- Lua 5.4 has no math.tanh
+    if x > 20 then return 1 end
+    local e = math.exp(2 * x)
+    return (e - 1) / (e + 1)
+end
+
+local function softLimit(x, knee, limit)
+    local room = limit - knee                   -- same sign as the direction we're going
+    if room == 0 then return knee end
+    local over = (x - knee) / room              -- > 0 past the knee
+    return knee + room * tanh(over)
+end
+
+local function gCurve(n)
+    if cfg.GMeterCurve == 0 then return n end   -- 0 = no soft limit
+    if n > cfg.GMeterKnee then return softLimit(n, cfg.GMeterKnee, cfg.GMeterMax) end
+    if n < cfg.GMeterKneeNeg then return softLimit(n, cfg.GMeterKneeNeg, cfg.GMeterMin) end
+    return n
+end
+
+local function resetGMeter() gstate.t, gstate.v, gstate.m = nil, nil, 0 end
+
+local function updateGMeter(pawn)
+    if not valid(ui.gmeter) then return end
+    local t = try(function() return pawn:GetGameTimeSinceCreation() end)
+    local v = try(function() return pawn:GetVelocity() end)
+    local up = try(function() return pawn:GetActorUpVector() end)
+    if type(t) ~= 'number' or not v or not up then return end
+    local vx, vy, vz = v.X, v.Y, v.Z
+    if gstate.t then
+        local dt = t - gstate.t
+        if dt > 0 and dt <= 0.25 then
+            local ax = (vx - gstate.v[1]) / dt
+            local ay = (vy - gstate.v[2]) / dt
+            local az = (vz - gstate.v[3]) / dt
+            local raw = (ax * up.X + ay * up.Y + az * up.Z) / GRAVITY
+            local k = math.min(1, dt / math.max(0.01, cfg.GMeterSmoothing))
+            gstate.m = gstate.m + (raw - gstate.m) * k
+        elseif dt > 0.25 then
+            gstate.m = 0   -- paused or skipped: start again without manoeuvring
+        end
+    end
+    gstate.t, gstate.v = t, { vx, vy, vz }
+
+    local shown = gCurve(up.Z + gstate.m * cfg.GMeterScale)
+    local text = string.format('%.1f', shown)
+    if text == '-0.0' then text = '0.0' end
+    setRow(ui.gmeterParts, nil, text)
+end
+
+-- Mach number: true airspeed over the speed of sound at the aircraft's altitude
+-- (International Standard Atmosphere: temperature falls 6.5 K per km up to 11 km, then stays at
+-- 216.65 K). Velocity is in cm/s and the height in cm, matching the HUD's SPEED and ALT.
+local function speedOfSound(altitudeM)
+    local temp = 288.15 - 0.0065 * math.max(0, math.min(altitudeM, 11000))
+    return math.sqrt(1.4 * 287.05 * temp)   -- m/s; 340.3 at sea level
+end
+
+local function updateMach(pawn)
+    if not valid(ui.mach) then return end
+    local v = try(function() return pawn:GetVelocity() end)
+    local z = try(function() return pawn:K2_GetActorLocation().Z end)
+    if not v or type(z) ~= 'number' then return end
+    local speed = math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z) / 100
+    setRow(ui.machParts, nil, string.format('%.2f', speed / speedOfSound(z / 100)))
+end
+
+-- Vertical speed in m/s (the game's ALT is in metres): the climb / sink rate, smoothed over
+-- VSISmoothing seconds. "+" = climbing. Velocity is in cm/s.
+local vsiState = { value = nil, t = nil }
+local function updateVSI(pawn)
+    if not valid(ui.vsi) then return end
+    local v = try(function() return pawn:GetVelocity() end)
+    local t = try(function() return pawn:GetGameTimeSinceCreation() end)
+    if not v or type(t) ~= 'number' then return end
+    local raw = v.Z / 100
+    if vsiState.value and vsiState.t and t > vsiState.t and t - vsiState.t <= 0.25 then
+        local k = math.min(1, (t - vsiState.t) / math.max(0.01, cfg.VSISmoothing))
+        vsiState.value = vsiState.value + (raw - vsiState.value) * k
+    else
+        vsiState.value = raw
+    end
+    vsiState.t = t
+    local n
+    if cfg.VSIUnits == 1 then   -- feet per minute, to the nearest 10
+        n = math.floor(math.abs(vsiState.value) * 196.85 / 10 + 0.5) * 10
+    else
+        n = math.floor(math.abs(vsiState.value) + 0.5)
+    end
+    local text = n == 0 and '0' or ((vsiState.value > 0 and '+' or '-') .. n)
+    setRow(ui.vsiParts, nil, text)
+end
+
+-- Angle of attack: the angle between the nose and the direction of flight, seen
+-- from the side (positive = nose above the flight path), smoothed over AoASmoothing seconds.
+local aoaState = { value = nil, t = nil }
+local function updateAoA(pawn)
+    if not valid(ui.aoa) then return end
+    local v = try(function() return pawn:GetVelocity() end)
+    local f = try(function() return pawn:GetActorForwardVector() end)
+    local up = try(function() return pawn:GetActorUpVector() end)
+    local t = try(function() return pawn:GetGameTimeSinceCreation() end)
+    if not (v and f and up and type(t) == 'number') then return end
+    local along = v.X * f.X + v.Y * f.Y + v.Z * f.Z
+    local upward = v.X * up.X + v.Y * up.Y + v.Z * up.Z
+    if along < 100 then return end   -- (almost) not moving forward: no meaningful angle
+    local raw = math.deg(math.atan(-upward, along))
+    if aoaState.value and aoaState.t and t > aoaState.t and t - aoaState.t <= 0.25 then
+        local k = math.min(1, (t - aoaState.t) / math.max(0.01, cfg.AoASmoothing))
+        aoaState.value = aoaState.value + (raw - aoaState.value) * k
+    else
+        aoaState.value = raw
+    end
+    aoaState.t = t
+    local text = string.format('%.1f', aoaState.value)
+    if text == '-0.0' then text = '0.0' end
+    setRow(ui.aoaParts, nil, text)
+end
+
+-- Afterburner indicator: "A/B" while the afterburner is actually lit, nothing
+-- otherwise. The third-person camera's AfterburnerFOVSceneID turns non-zero ~2.7 s after
+-- accelerate is held (engine spooled up) and back to 0 ~1.5 s after release, like the cockpit
+-- A/B light. That camera only updates while it's the active view, so in the cockpit and
+-- first-person views (or if it can't be read) the same timing is rebuilt from the accelerate
+-- input instead: on after it's held AfterburnerOnDelay s, off AfterburnerOffDelay s after release.
+local burner = { on = false, held = 0, released = 0, t = nil, pawn = nil }
+local function updateThrottle(pawn)
+    if not valid(ui.throttle) then return end
+    local now = try(function() return pawn:GetGameTimeSinceCreation() end) or os.clock()
+    if burner.pawn ~= player.pawnAddress then   -- new aircraft: start from "off"
+        burner.pawn, burner.on, burner.held, burner.released, burner.t = player.pawnAddress, false, 0, 0, nil
+    end
+    local dt = burner.t and math.max(0, math.min(0.25, now - burner.t)) or 0
+    burner.t = now
+
+    -- Accelerate input timing (always kept up to date, so switching views carries on smoothly).
+    local accel = try(function() return pawn.InputThrottle end)
+    local pressed = type(accel) == 'number' and accel > 0.5
+    if pressed then
+        burner.held, burner.released = burner.held + dt, 0
+        if burner.held >= cfg.AfterburnerOnDelay then burner.on = true end
+    else
+        burner.held, burner.released = 0, burner.released + dt
+        if burner.released >= cfg.AfterburnerOffDelay then burner.on = false end
+    end
+
+    -- Third-person: the camera's own value is exact; the timing above follows it.
+    -- Only touch the camera found for THIS aircraft: after a mission change camera.view can still
+    -- point at the previous aircraft's camera, which may already be freed (reading it crashes).
+    if ui.cameraMode == 'ThirdPerson' and camera.pawnAddress == player.pawnAddress and valid(camera.view) then
+        local cam = try(function() return camera.view.CachedThirdPersonCamera end)
+        local scene = valid(cam) and try(function() return cam.AfterburnerFOVSceneID end)
+        if type(scene) == 'number' then
+            burner.on = scene ~= 0
+            if burner.on and pressed then burner.held = math.max(burner.held, cfg.AfterburnerOnDelay) end
+        end
+    end
+    local on = burner.on
+    if on ~= ui.throttleOn and valid(ui.throttleInner) then
+        ui.throttleOn = on
+        pcall(function() ui.throttleInner:SetVisibility(on and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
+    end
+end
+
+-- Weapon cue. Reads the game's weapon panel and repeats it under the ALT box.
+local function shownWidget(w)
+    local v = try(function() return w:GetVisibility() end)
+    return type(v) == 'number' and v ~= VIS_COLLAPSED and v ~= 2   -- 2 = Hidden
+end
+
+-- Finds the live weapon panel's widgets (not the game's templates). FindAllOf scans every object,
+-- so this runs once per mission, retrying every ~2 s (at most 12 times) until the panel exists.
+local function scanWeaponPanel()
+    ui.cueScans, ui.cueScanFrame = ui.cueScans + 1, frame
+    local function live(w)
+        local n = w:GetFullName()
+        return n:find('/Engine/Transient', 1, true) and n:find('WBP_HUD_Chronicle_MainFlight', 1, true)
+    end
+    local bars, flares, sel, msg, flareCount, counts = {}, {}, {}, nil, nil, {}
+    for _, pb in ipairs(FindAllOf('ProgressBar') or {}) do
+        if valid(pb) then pcall(function()
+            local name = pb:GetFName():ToString()
+            if (name:match('^MissilePB%d+$') or name:match('^FlarePB%d+$')) and live(pb)
+                and pb:GetFullName():find('WBP_PlayerStateWidget', 1, true) then
+                local list = name:match('^Flare') and flares or bars
+                list[#list + 1] = { w = pb, name = name }
+            end
+        end) end
+    end
+    table.sort(bars, function(a, b) return a.name < b.name end)
+    table.sort(flares, function(a, b) return a.name < b.name end)
+    for _, tb in ipairs(FindAllOf('TextBlock') or {}) do
+        if valid(tb) then pcall(function()
+            local name = tb:GetFName():ToString()
+            if (name == 'NormalWeaponSel' or name == 'SpecialWeaponSel' or name == 'SpecialWeaponSel2'
+                or name == 'WeaponMessageText' or name == 'FlareCountTextBP' or name == 'MainWeaponCountTextBP'
+                or name == 'SpecialWeaponCountTextBP' or name == 'SpecialWeaponCountTextBP2') and live(tb) then
+                if name == 'NormalWeaponSel' then sel.normal = tb
+                elseif name == 'MainWeaponCountTextBP' then counts.normal = tb
+                elseif name == 'SpecialWeaponCountTextBP' then counts.sp1 = tb
+                elseif name == 'SpecialWeaponCountTextBP2' then counts.sp2 = tb
+                elseif name == 'SpecialWeaponSel' then sel.sp1 = tb
+                elseif name == 'SpecialWeaponSel2' then sel.sp2 = tb
+                elseif name == 'FlareCountTextBP' then flareCount = tb
+                else msg = tb end
+            end
+        end) end
+    end
+    ui.cueBars, ui.cueSel, ui.cueMsg, ui.flareBars, ui.flareCount, ui.cueCounts = bars, sel, msg, flares, flareCount, counts
+    log(string.format('Weapon cue: %d reload bars (%s), %d flare bars, selection %s/%s/%s, message %s (scan %d)', #bars,
+        table.concat((function() local n = {} for _, b in ipairs(bars) do n[#n + 1] = b.name end return n end)(), ','),
+        #flares, tostring(sel.normal ~= nil), tostring(sel.sp1 ~= nil), tostring(sel.sp2 ~= nil), tostring(msg ~= nil),
+        ui.cueScans))
+end
+
+-- Reload bars (each refills from ~0 to `full`): "<label> RDY 2/2" while any is full (plus the
+-- seconds until the next one is back, "RDY 1/2 3.0", while another is reloading), otherwise
+-- "<label> RLD 3.2" with the seconds until the first is full again (from each bar's fill rate).
+local function barsText(label, bars, now, full)
+    local total, ready, eta = 0, 0, nil
+    for _, b in ipairs(bars) do
+        if valid(b.w) and shownWidget(b.w) then
+            local p = try(function() return b.w.Percent end)
+            if type(p) == 'number' then
+                total = total + 1
+                if p >= full - 0.001 then
+                    ready = ready + 1
+                else
+                    if b.p and b.t and now > b.t and p > b.p then
+                        local rate = (p - b.p) / (now - b.t)
+                        b.rate = b.rate and (b.rate * 0.7 + rate * 0.3) or rate
+                    elseif b.p and p < b.p then
+                        b.rate = nil   -- just fired: start measuring again
+                    end
+                    if b.rate and b.rate > 0 then
+                        local left = (full - p) / b.rate
+                        eta = eta and math.min(eta, left) or left
+                    end
+                end
+                if not b.t or now - b.t >= 0.2 or p < (b.p or 0) then b.p, b.t = p, now end
+            end
+        end
+    end
+    -- Returned as the cue row's columns: name, status, value, timer.
+    if total == 0 then return '', '', '', '' end
+    if ready > 0 then
+        -- Some ready, some reloading: also show when the next one is back ("MSL RDY 1/2 3.0").
+        local timer = (ready < total and eta) and string.format('%.1f', eta) or ''
+        return label, 'RDY', string.format('%d/%d', ready, total), timer
+    end
+    return label, 'RLD', eta and string.format('%.1f', eta) or '', ''
+end
+
+-- Warning flash (for "OUT"): FlashRate times a second for FlashSeconds, then steady.
+-- flash = { start = time or nil, opacity = current }.
+local function setWarning(flash, start, keep, now)
+    if start and cfg.FlashSeconds > 0 and cfg.FlashRate > 0 then
+        flash.start = now
+    elseif not keep then
+        flash.start = nil
+    end
+end
+
+local function updateFlash(widget, flash, now)
+    local opacity = 1
+    if flash.start then
+        local t = now - flash.start
+        if t >= cfg.FlashSeconds or t < 0 then
+            flash.start = nil
+        elseif (t * cfg.FlashRate) % 1 >= 0.5 then
+            opacity = 0   -- the "off" half of each flash
+        end
+    end
+    if opacity ~= flash.opacity then
+        flash.opacity = opacity
+        pcall(function() widget:SetRenderOpacity(opacity) end)
+    end
+end
+
+local function updateWeaponCue(pawn)
+    if not valid(ui.cue) then return end
+    if #ui.cueBars == 0 then
+        if ui.cueScans < 12 and frame - ui.cueScanFrame >= 120 then pcall(scanWeaponPanel) end
+        if #ui.cueBars == 0 then return end
+    end
+    local now = try(function() return pawn:GetGameTimeSinceCreation() end) or os.clock()
+
+    -- Which weapon is selected, and its name (from the last weapon-switch message). The names
+    -- belong to this aircraft: a new one (next mission, respawn) starts without them.
+    local pawnAddress = try(function() return pawn:GetAddress() end)
+    if pawnAddress ~= ui.cueNamesPawn then
+        ui.cueNamesPawn, ui.cueNames, ui.cueLastMsg = pawnAddress, {}, nil
+    end
+    local slot = (ui.cueSel.sp1 and shownWidget(ui.cueSel.sp1) and 'sp1')
+        or (ui.cueSel.sp2 and shownWidget(ui.cueSel.sp2) and 'sp2') or 'normal'
+    local msg = ui.cueMsg and try(function() return ui.cueMsg:GetText():ToString() end)
+    if msg and msg ~= ui.cueLastMsg then
+        ui.cueLastMsg = msg
+        local name = msg:match('([%w%-]+)%s*$')
+        local which = msg:find('WEAPON2', 1, true) and 'sp2' or msg:find('WEAPON1', 1, true) and 'sp1'
+            or (msg:find('MSL', 1, true) and 'normal')
+        if name and which then ui.cueNames[which] = name end
+    end
+    local label = ui.cueNames[slot] or (slot == 'normal' and 'MSL' or slot == 'sp1' and 'SP1' or 'SP2')
+
+    -- Out of the selected weapon (its count in the panel is 0): "<name> OUT".
+    local countWidget = ui.cueCounts[slot]
+    local count = countWidget and try(function() return countWidget:GetText():ToString() end)
+    local out = count ~= nil and tonumber(count) == 0
+    local name, status, value, timer
+    if out then
+        name, status, value, timer = label, 'OUT', '', ''
+    else
+        name, status, value, timer = barsText(label, ui.cueBars, now, 1)
+    end
+    local text = name .. '|' .. status .. '|' .. value .. '|' .. timer
+    if text ~= ui.cueText then
+        -- Flash only when the weapon ran out while selected (fired the last one), not when
+        -- switching to one that was already empty.
+        setWarning(ui.cueFlash, out and ui.cueText ~= nil and ui.cueSlot == slot and not ui.cueOut, out, now)
+        ui.cueText, ui.cueSlot, ui.cueOut = text, slot, out
+        setRow(ui.cueParts, name, cueLine(status, value, timer))
+    end
+    updateFlash(ui.cue, ui.cueFlash, now)
+end
+
+-- Flare cue: the weapon panel's two flare bars (FlarePB0/1) refill to 0.95, not 1.
+local function updateFlareCue(pawn)
+    if not valid(ui.flare) then return end
+    if #ui.flareBars == 0 then
+        if ui.cueScans < 12 and frame - ui.cueScanFrame >= 120 then pcall(scanWeaponPanel) end
+        if #ui.flareBars == 0 then return end
+    end
+    local now = try(function() return pawn:GetGameTimeSinceCreation() end) or os.clock()
+    local count = ui.flareCount and try(function() return ui.flareCount:GetText():ToString() end)
+    local out = count ~= nil and tonumber(count) == 0
+    local name, status, value, timer
+    if out then
+        name, status, value, timer = 'FLR', 'OUT', '', ''
+    else
+        name, status, value, timer = barsText('FLR', ui.flareBars, now, 0.95)
+    end
+    local text = name .. '|' .. status .. '|' .. value .. '|' .. timer
+    if text ~= ui.flareText then
+        setWarning(ui.flareFlash, out and ui.flareText ~= nil and not ui.flareOut, out, now)
+        ui.flareText, ui.flareOut = text, out
+        setRow(ui.flareParts, name, cueLine(status, value, timer))
+    end
+
+    -- Pressing flare with none left flashes FLR OUT again. The aircraft's bActivateFlareL/R
+    -- switch on with every press, even when no flare comes out. On a controller each one follows
+    -- one stick click (flares = both sticks together), so only both at once counts as a press.
+    local pressed = try(function() return pawn.bActivateFlareL and pawn.bActivateFlareR end) == true
+    if pressed and not ui.flarePressed and out then setWarning(ui.flareFlash, true, true, now) end
+    ui.flarePressed = pressed
+
+    updateFlash(ui.flare, ui.flareFlash, now)
 end
 
 -- Shows or hides the compass tape.
@@ -726,9 +1371,10 @@ end
 local function togglePlacement()
     if not valid(ui.box) then log('F7: start a mission first, the compass is not on screen yet'); return end
     placing = not placing
-    if placing and cfg.ShowCompass == 0 then   -- can't place it while it's hidden: bring it back
-        cfg.ShowCompass, ui.lastHeading = 1, nil
-        if ui.visible then setTapeVisible(true) end
+    if placing and not live.compass then   -- can't place it while it's hidden: bring it back
+        live.compass, ui.lastHeading = true, nil
+        if not settingsConnected() then cfg.ShowCompass = 1 end
+        ui.visible = nil   -- re-applied on the next tick, for the current view
     end
     if not placing then saveSettings() end
     applyPlacement()
@@ -758,24 +1404,34 @@ local function stepResize(d)
     end)
 end
 
--- F8: show / hide the pitch ladder (saved, so it stays that way next time).
+-- F8: show / hide the pitch ladder. Saved in config.ini; with Mod Settings, for this session.
 local function toggleLadder()
-    cfg.ShowLadder = cfg.ShowLadder ~= 0 and 0 or 1
-    if ui.visible then setLadderVisible(cfg.ShowLadder ~= 0) end
+    live.ladder = not live.ladder
+    ui.visible = nil   -- re-applied on the next tick, for the current view
     ui.ladderPitch, ui.ladderRoll = nil, nil   -- redraw from scratch when it comes back
-    saveSettings()
+    if settingsConnected() then
+        log('F8: pitch ladder ' .. (live.ladder and 'shown' or 'hidden') .. ' for this session (Mod Settings keeps the saved choice)')
+    else
+        cfg.ShowLadder = live.ladder and 1 or 0
+        saveSettings()
+    end
 end
 
--- F9: show / hide the compass (saved). Hiding it also leaves placement mode.
+-- F9: show / hide the compass, saved like F8. Hiding it also leaves placement mode.
 local function toggleCompass()
-    cfg.ShowCompass = cfg.ShowCompass ~= 0 and 0 or 1
-    if cfg.ShowCompass == 0 and placing then
+    live.compass = not live.compass
+    if not live.compass and placing then
         placing = false
         applyPlacement()   -- hides the help line
     end
-    if ui.visible then setTapeVisible(cfg.ShowCompass ~= 0) end
+    ui.visible = nil   -- re-applied on the next tick, for the current view
     ui.lastHeading = nil   -- redraw from scratch when it comes back
-    saveSettings()
+    if settingsConnected() then
+        log('F9: compass ' .. (live.compass and 'shown' or 'hidden') .. ' for this session (Mod Settings keeps the saved choice)')
+    else
+        cfg.ShowCompass = live.compass and 1 or 0
+        saveSettings()
+    end
 end
 
 RegisterKeyBind(Key.F7, onKey(togglePlacement))
@@ -795,25 +1451,119 @@ pcall(function() RegisterKeyBind(Key.SUBTRACT, stepResize(-0.05)) end)
 -- Main loop
 --------------------------------------------------------------------------------------------------
 
-local function hideCompass()
-    if ui.visible ~= false then
-        if valid(ui.box) then pcall(function() ui.box:SetVisibility(VIS_COLLAPSED) end) end
-        if valid(ui.hint) then pcall(function() ui.hint:SetVisibility(VIS_COLLAPSED) end) end
-        setLadderVisible(false)
+-- The side stacks: the lines that are shown fill each side from the top, so a line hidden in
+-- this view (or switched off) leaves no gap. Re-applied only when what's shown changes.
+local STACKS = {
+    { keys = { 'mach', 'aoa', 'gmeter' }, x = 'FlightDataX', y = 'FlightDataY' },
+    { keys = { 'cue', 'flare' }, x = 'WeaponsX', y = 'WeaponsY' },
+}
+local function layoutStacks(shown)
+    for _, stack in ipairs(STACKS) do
+        local y = cfg[stack.y]
+        for _, key in ipairs(stack.keys) do
+            local w = ui[key]
+            if valid(w) and shown[key] then
+                local slot = try(function() return w.Slot end)
+                if valid(slot) then
+                    local x, top = cfg[stack.x], y
+                    pcall(function() slot:SetPosition({ X = x, Y = top }) end)
+                end
+                y = y + cfg.LineSpacing
+            end
+        end
     end
-    ui.visible = false
 end
 
-local function showCompass()
-    if ui.visible == true then return end
-    setTapeVisible(cfg.ShowCompass ~= 0)
-    setLadderVisible(cfg.ShowLadder ~= 0)
-    if placing and valid(ui.hint) then pcall(function() ui.hint:SetVisibility(VIS_HIT_TEST_INVISIBLE) end) end
-    ui.visible = true
+local function setPartVisible(key, on)
+    local v = on and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED
+    if key == 'compass' then
+        setTapeVisible(on)
+        if valid(ui.hint) then
+            pcall(function() ui.hint:SetVisibility((on and placing) and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
+        end
+    elseif key == 'ladder' then
+        setLadderVisible(on)
+    else
+        local w = ui[key]
+        if valid(w) then pcall(function() w:SetVisibility(v) end) end
+    end
+end
+
+-- ui.visible: nil = not applied yet, false = everything hidden, otherwise a string naming what's
+-- shown, so nothing is touched while it stays the same. ui.shown[key] = shown right now.
+local function hideCompass()
+    if ui.visible ~= false then
+        for _, item in ipairs(VIEW_ITEMS) do setPartVisible(item.key, false) end
+    end
+    resetGMeter()
+    ui.visible, ui.shown = false, {}
+end
+
+local function showCompass(mode)
+    local shown, parts = {}, {}
+    for _, item in ipairs(VIEW_ITEMS) do
+        local on = shownInView(item, mode)
+        if item.key == 'compass' then on = on and live.compass end
+        if item.key == 'ladder' then on = on and live.ladder end
+        shown[item.key] = on
+        parts[#parts + 1] = on and '1' or '0'
+    end
+    local key = table.concat(parts) .. (placing and 'p' or '')
+    if ui.visible == key then return end
+    for _, item in ipairs(VIEW_ITEMS) do setPartVisible(item.key, shown[item.key]) end
+    layoutStacks(shown)
+    if not shown.gmeter then resetGMeter() end
+    if shown.compass and not (ui.shown and ui.shown.compass) then ui.lastHeading = nil end
+    if shown.ladder and not (ui.shown and ui.shown.ladder) then ui.ladderPitch, ui.ladderRoll = nil, nil end
+    ui.visible, ui.shown = key, shown
+end
+
+-- Takes every widget this mod added out of the HUD, so the next tick builds them again with the
+-- current settings (used after a change in the Mod Settings menu).
+local function removeHud()
+    for _, key in ipairs({ 'box', 'hint', 'ladder', 'waterline', 'mach', 'aoa', 'gmeter', 'throttle', 'vsi', 'cue', 'flare' }) do
+        local w = ui[key]
+        if valid(w) then pcall(function() w:RemoveFromParent() end) end
+        ui[key] = nil
+    end
+    ui.anchor, ui.visible, ui.lastHeading, ui.ladderPitch, ui.ladderRoll = nil, nil, nil, nil, nil
+    lastBuildAttempt = -1000   -- rebuild straight away, not after the usual ~2 s wait
+end
+
+-- Moves the readouts (and the compass) with the game's HUD sway in the cockpit and first-person
+-- views, so they stay lined up with SPEED / ALT. The sway panel's resting translation is the one
+-- it has in third-person (the screen centre, 1920 x 1080 HUD units at 16:9), where it never moves.
+-- The pitch ladder is left out: it's tied to the real horizon, not to the HUD.
+local SWAY_WIDGETS = { 'mach', 'aoa', 'gmeter', 'throttle', 'vsi', 'cue', 'flare', 'box', 'hint' }
+local function followHudSway(mode)
+    local dx, dy = 0, 0
+    local prefix = VIEW_PREFIX[mode]
+    local follow = prefix and cfg[prefix .. 'Sway'] ~= 0
+    if (follow or mode == 'ThirdPerson') and valid(ui.swayPanel) then
+        local t = try(function() local v = ui.swayPanel.RenderTransform.Translation; return { X = v.X, Y = v.Y } end)
+        if t then
+            if mode == 'ThirdPerson' then ui.swayRest = t end   -- where it rests (it never sways here)
+            local rest = ui.swayRest or { X = 1920, Y = 1080 }
+            if follow then dx, dy = t.X - rest.X, t.Y - rest.Y end
+        end
+    end
+    local a = ui.swayApplied
+    if a and math.abs(a.X - dx) < 0.05 and math.abs(a.Y - dy) < 0.05 then return end
+    local offset = { X = dx, Y = dy }
+    for _, key in ipairs(SWAY_WIDGETS) do
+        local w = ui[key]
+        if valid(w) then pcall(function() w:SetRenderTranslation(offset) end) end
+    end
+    ui.swayApplied = offset
 end
 
 local function tick()
     frame = frame + 1
+
+    if ui.rebuild then
+        ui.rebuild = false
+        removeHud()
+    end
 
     local pawn, isPlane = getPlayerPlane()
     if not (pawn and isPlane) then
@@ -831,14 +1581,22 @@ local function tick()
         applyPlacement()
     end
 
-    -- Hidden in camera views that already have a compass (checked every 3rd frame).
-    if frame % 3 == 0 then ui.hiddenByView = hiddenInView(getCameraMode(pawn)) end
-    if ui.hiddenByView then hideCompass(); return end
-    showCompass()
+    -- What shows depends on the camera view (checked every 3rd frame) and its settings.
+    if frame % 3 == 0 or not ui.cameraMode then ui.cameraMode = getCameraMode(pawn) end
+    showCompass(ui.cameraMode)
+    local shown = ui.shown
+    followHudSway(ui.cameraMode)   -- every frame, so the readouts move in step with SPEED / ALT
 
-    if ui.ladder and cfg.ShowLadder ~= 0 then drawLadder(getAttitude(pawn)) end
+    if ui.mach and shown.mach then updateMach(pawn) end
+    if ui.aoa and shown.aoa then updateAoA(pawn) end
+    if ui.gmeter and shown.gmeter then updateGMeter(pawn) end
+    if ui.throttle then updateThrottle(pawn) end   -- always, so its timing carries across views
+    if ui.vsi and shown.vsi then updateVSI(pawn) end
+    if ui.cue and shown.cue then updateWeaponCue(pawn) end
+    if ui.flare and shown.flare then updateFlareCue(pawn) end
 
-    if cfg.ShowCompass == 0 then return end
+    if ui.ladder and shown.ladder then drawLadder(getAttitude(pawn)) end
+    if not shown.compass then return end
     local heading = getHeading(pawn)
     if ui.lastHeading and math.abs(heading - ui.lastHeading) < 0.05 then return end
     ui.lastHeading = heading
@@ -856,4 +1614,171 @@ do
     end)
 end
 
-log(string.format('Ready v1.1.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))
+--------------------------------------------------------------------------------------------------
+-- Optional in-game settings menu: "Simple Mod Settings" (AC8ModSettings).
+-- If it's installed, this mod's main switches appear under Mod Settings in the main menu and the
+-- pause menu; choices are saved by that framework, not in config.ini. Without it, nothing here
+-- runs and config.ini works as before. Position and placement stay in config.ini / F7.
+--------------------------------------------------------------------------------------------------
+
+-- Menu field -> config.ini key. Booleans are stored as 1 / 0 in cfg.
+local MENU_FIELDS = {
+    { id = 'compass', key = 'ShowCompass', section = 'navigation', type = 'boolean', label = 'Compass',
+      description = 'The heading tape above the crosshair. F9 also switches it, for the current session.' },
+    { id = 'ladder', key = 'ShowLadder', section = 'navigation', type = 'boolean', label = 'Pitch ladder',
+      description = 'Horizon line and pitch rungs around the crosshair. F8 also switches it, for the current session.' },
+    { id = 'waterline', key = 'ShowWaterline', section = 'navigation', type = 'boolean', label = 'Waterline (W)',
+      description = 'The fixed W marking where the nose points, on the pitch ladder.' },
+    { id = 'ladder_opacity', key = 'LadderOpacity', section = 'navigation', type = 'number', label = 'Pitch ladder opacity',
+      min = 0.2, max = 1, step = 0.05, control = 'slider' },
+
+    { id = 'mach', key = 'ShowMach', section = 'flight', type = 'boolean', label = 'Mach number',
+      description = 'Under SPEED: speed divided by the speed of sound at your altitude (standard atmosphere).' },
+    { id = 'aoa', key = 'ShowAoA', section = 'flight', type = 'boolean', label = 'Angle of attack',
+      description = 'Under the Mach number: the angle between the nose and the direction of flight.' },
+    { id = 'aoa_label', key = 'AoALabel', section = 'flight', type = 'enum', label = 'Angle of attack label',
+      choices = { { value = 'alpha', label = 'Alpha symbol' }, { value = 'aoa', label = 'AOA' } },
+      toCfg = function(v) return v == 'alpha' and 1 or 0 end,
+      fromCfg = function(n) return n == 1 and 'alpha' or 'aoa' end },
+    { id = 'gmeter', key = 'ShowGMeter', section = 'flight', type = 'boolean', label = 'G meter',
+      description = 'Scaled for the arcade flight model and capped at 9 G, so it reads like a real fighter. Not the game\'s raw G.' },
+    { id = 'gmeter_scale', key = 'GMeterScale', section = 'flight', type = 'number', label = 'G meter scale',
+      description = 'How much of the game\'s turning G is shown. Higher reads more G in the same turn.',
+      min = 0.05, max = 1, step = 0.05, control = 'slider' },
+    { id = 'vsi', key = 'ShowVSI', section = 'flight', type = 'boolean', label = 'Vertical speed',
+      description = 'Above ALT: how fast you are climbing (+) or sinking (-).' },
+    { id = 'vsi_units', key = 'VSIUnits', section = 'flight', type = 'enum', label = 'Vertical speed units',
+      choices = { { value = 'mps', label = 'm/s' }, { value = 'fpm', label = 'ft/min' } },
+      toCfg = function(v) return v == 'fpm' and 1 or 0 end,
+      fromCfg = function(n) return n == 1 and 'fpm' or 'mps' end },
+    { id = 'afterburner', key = 'ShowThrottle', section = 'flight', type = 'boolean', label = 'Afterburner (A/B)',
+      description = 'Boxed A/B above SPEED while the afterburner is lit.' },
+    { id = 'flight_size', key = 'GMeterSize', section = 'flight', type = 'integer', label = 'Flight data text size',
+      min = 20, max = 60, step = 2 },
+
+    { id = 'weapon_cue', key = 'ShowWeaponCue', section = 'weapons', type = 'boolean', label = 'Weapon status',
+      description = 'Under ALT: the selected weapon, RDY / RLD with the reload time, or OUT.' },
+    { id = 'flare_cue', key = 'ShowFlareCue', section = 'weapons', type = 'boolean', label = 'Flare status',
+      description = 'Under the weapon status: FLR RDY / RLD with the reload time, or OUT.' },
+    { id = 'weapon_size', key = 'WeaponCueSize', section = 'weapons', type = 'integer', label = 'Weapon text size',
+      min = 20, max = 60, step = 2 },
+    { id = 'flash_seconds', key = 'FlashSeconds', section = 'weapons', type = 'integer', label = 'OUT warning flash (seconds)',
+      description = 'How long OUT flashes when you run out. 0 = no flashing.', min = 0, max = 10, step = 1 },
+
+}
+
+-- One section per camera view, with a switch for each part (see VIEW_ITEMS) and for the sway.
+for _, view in ipairs({
+    { prefix = 'Cockpit', id = 'cockpit', name = 'cockpit view' },
+    { prefix = 'FirstPerson', id = 'first_person', name = 'first-person (HUD only) view' },
+}) do
+    for _, item in ipairs(VIEW_ITEMS) do
+        MENU_FIELDS[#MENU_FIELDS + 1] = {
+            id = view.id .. '_' .. item.key, key = view.prefix .. item.name, section = view.id,
+            type = 'boolean', label = item.label,
+            description = 'Show it in the ' .. view.name .. ' too. It also has to be switched on in its own section.',
+        }
+    end
+    MENU_FIELDS[#MENU_FIELDS + 1] = {
+        id = view.id .. '_sway', key = view.prefix .. 'Sway', section = view.id, type = 'boolean',
+        label = 'Sway with the HUD',
+        description = 'The game sways its HUD with the camera in the ' .. view.name .. '. On: what this mod shows there sways with SPEED / ALT. Off: it stays still.',
+    }
+end
+
+local function menuValue(f, n)
+    if f.fromCfg then return f.fromCfg(n) end
+    if f.type == 'boolean' then return n ~= 0 end
+    if f.type == 'number' or f.type == 'integer' then
+        -- The menu only accepts values inside its range and on its step grid.
+        local steps = math.floor((math.max(f.min, math.min(f.max, n)) - f.min) / f.step + 0.5)
+        local v = f.min + steps * f.step
+        if f.type == 'integer' then return math.floor(v + 0.5) end
+        return math.floor(v * 1000 + 0.5) / 1000
+    end
+    return n
+end
+
+local function cfgValue(f, v)
+    if f.toCfg then return f.toCfg(v) end
+    if f.type == 'boolean' then return v and 1 or 0 end
+    return v
+end
+
+local function attachSettings()
+    local ok, Settings = pcall(require, 'AC8ModSettings')
+    if not ok or type(Settings) ~= 'table' then return end   -- not installed: config.ini only
+    local compatible = Settings.apiVersion == 1
+        or (type(Settings.supportsApi) == 'function' and Settings.supportsApi(1))
+    if not compatible then log('Mod Settings found, but its API version is not supported; using config.ini'); return end
+
+    local features = Settings.features or {}
+    local applyMode = features.runtimeApplyMode and 'runtime' or 'mainMenu'
+    -- Bring config.ini values the menu can't show (out of range / between steps) onto its grid,
+    -- so what read() reports is what the mod uses.
+    for _, f in ipairs(MENU_FIELDS) do cfg[f.key] = cfgValue(f, menuValue(f, cfg[f.key])) end
+    local settings = {}
+    for _, f in ipairs(MENU_FIELDS) do
+        local s = { id = f.id, label = f.label, description = f.description, type = f.type,
+                    default = menuValue(f, cfg[f.key]), applyMode = applyMode,
+                    pauseEditable = features.pauseMenu == true or nil,
+                    section = features.sections and f.section or nil }
+        if f.type == 'number' or f.type == 'integer' then
+            s.min, s.max, s.step = f.min, f.max, f.step
+            if f.control and features.sliders then s.control = f.control end
+        elseif f.type == 'enum' then
+            s.choices = f.choices
+        end
+        settings[#settings + 1] = s
+    end
+
+    local sections = features.sections and {
+        { id = 'navigation', label = 'COMPASS AND PITCH LADDER' },
+        { id = 'flight', label = 'FLIGHT DATA' },
+        { id = 'weapons', label = 'WEAPONS' },
+        { id = 'cockpit', label = 'COCKPIT VIEW' },
+        { id = 'first_person', label = 'FIRST-PERSON VIEW' },
+    } or nil
+
+    local attached, result = pcall(Settings.attach, {
+        id = 'ball09.third_person_flight_hud',
+        name = 'Flight HUD Additions',
+        schemaVersion = 1,
+        sections = sections,
+        settings = settings,
+        read = function()
+            local values = {}
+            for _, f in ipairs(MENU_FIELDS) do values[f.id] = menuValue(f, cfg[f.key]) end
+            return values
+        end,
+        onChanged = function(values, context)
+            local changed = false
+            for _, f in ipairs(MENU_FIELDS) do
+                local v = values[f.id]
+                if v ~= nil then
+                    local n = cfgValue(f, v)
+                    if cfg[f.key] ~= n then cfg[f.key], changed = n, true end
+                end
+            end
+            -- The menu is the saved choice now: the compass / ladder follow it again, even if
+            -- F8 / F9 hid them for this session.
+            syncLive()
+            ui.visible = nil                        -- re-apply what's shown on the next tick
+            if changed then ui.rebuild = true end   -- rebuilt on the game thread's next tick
+            return 'Applied'
+        end,
+    })
+    if attached then
+        settingsHandle = result
+        log('Mod Settings menu connected')
+    else
+        log('Mod Settings integration failed: ' .. tostring(result))
+    end
+end
+
+do
+    local ok, err = pcall(attachSettings)
+    if not ok then log('Mod Settings integration failed: ' .. tostring(err)) end
+end
+
+log(string.format('Ready v1.2.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))
