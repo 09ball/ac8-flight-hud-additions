@@ -41,6 +41,8 @@ way: drag the newer zip onto the launcher.
 To uninstall, delete the `AC8Compass` folder, or delete `enabled.txt` inside it to turn the
 mod off.
 
+The mod's folder is still called `AC8Compass` from its first version, so updates replace it cleanly.
+
 ## Keys
 
 All keys work while doing a mission, and every change is saved to `config.ini`.
