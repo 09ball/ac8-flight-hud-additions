@@ -1,5 +1,5 @@
 --[[
-    Third-Person HUD Compass for ACE COMBAT 8                                    v1.0.0
+    Third-Person HUD Compass for ACE COMBAT 8                                    v1.1.0
     A UE4SS Lua mod.
 
     Adds a sliding heading tape to the flight HUD:
@@ -9,11 +9,15 @@
          SE     150     165     S      195
                              180
 
+    and a pitch ladder around the crosshair (a horizon line and a rung every 10 degrees, tilting
+    with the bank; rungs below the horizon are dashed), so you can tell where the ground is.
+
     - Built inside the game's own HUD widget, using the ALT readout's font, colour and shadow,
       so it looks native and hides/scales together with the rest of the HUD.
     - Read-only: it only reads the aircraft's direction and changes nothing in the game.
     - Player placement: press F7 in flight, hold T/F/G/H to move, hold + / - to resize,
-      R to reset, F7 again to save. Settings live in config.ini next to this folder.
+      R to reset, F7 again to save. F8 shows / hides the pitch ladder.
+      Settings live in config.ini next to this folder.
 ]]
 
 local MOD_NAME = 'AC8Compass'
@@ -48,6 +52,17 @@ local cfg = {
     ShowHeading  = 1,
     ShowInCockpit     = 0,   -- the cockpit view has its own compass
     ShowInFirstPerson = 0,   -- so does the first-person (HUD only) view
+    ShowLadder        = 1,   -- pitch ladder around the crosshair
+    LadderPxPerDeg    = 12,  -- HUD pixels per degree of pitch
+    LadderGap         = 70,  -- empty space each side of the crosshair
+    LadderRung        = 110, -- length of each half-rung
+    LadderHeight      = 420, -- height of the window the ladder shows through
+    LadderOffsetY     = 0,   -- move the ladder's centre up (-) / down (+) onto the crosshair
+    LadderLabelSize   = 20,
+    LadderOpacity     = 0.85,
+    LadderCameraRoll  = 1,   -- 1 = tilt with the camera (matches the screen), 0 = with the aircraft
+    ShowWaterline     = 1,   -- the fixed "W" marking where the nose points
+    WaterlineOffsetY  = 0,   -- move it below (+) / above (-) the ladder's centre (the crosshair)
     UpdateMs     = 16,
 }
 
@@ -69,15 +84,18 @@ local function loadConfig()
     end
 end
 
--- Writes PosX / PosY / Scale back into config.ini, keeping every other line and comment as is.
-local function savePlacement()
+-- Writes PosX / PosY / Scale / ShowLadder back into config.ini, keeping every other line and
+-- comment as is.
+local SAVED_KEYS = { 'PosX', 'PosY', 'Scale', 'ShowLadder' }
+local function saveSettings()
     cfg.PosX  = math.floor(cfg.PosX + 0.5)
     cfg.PosY  = math.floor(cfg.PosY + 0.5)
     cfg.Scale = math.floor(cfg.Scale * 100 + 0.5) / 100
     local values = {
-        PosX  = string.format('%d', cfg.PosX),
-        PosY  = string.format('%d', cfg.PosY),
-        Scale = string.format('%.2f', cfg.Scale),
+        PosX       = string.format('%d', cfg.PosX),
+        PosY       = string.format('%d', cfg.PosY),
+        Scale      = string.format('%.2f', cfg.Scale),
+        ShowLadder = cfg.ShowLadder ~= 0 and '1' or '0',
     }
 
     local text = ''
@@ -95,7 +113,7 @@ local function savePlacement()
         lines[#lines + 1] = line
     end
     while #lines > 0 and lines[#lines] == '' do lines[#lines] = nil end
-    for _, key in ipairs({ 'PosX', 'PosY', 'Scale' }) do
+    for _, key in ipairs(SAVED_KEYS) do
         if not written[key] then lines[#lines + 1] = key .. ' = ' .. values[key] end
     end
 
@@ -103,7 +121,8 @@ local function savePlacement()
     if not out then log('Could not write config.ini'); return end
     out:write(table.concat(lines, '\n'), '\n')   -- text mode: Windows adds the \r itself
     out:close()
-    log(string.format('Placement saved: PosX=%d PosY=%d Scale=%.2f', cfg.PosX, cfg.PosY, cfg.Scale))
+    log(string.format('Settings saved: PosX=%d PosY=%d Scale=%.2f ShowLadder=%s',
+        cfg.PosX, cfg.PosY, cfg.Scale, values.ShowLadder))
 end
 
 loadConfig()
@@ -219,6 +238,30 @@ local function getHeading(pawn)
     return (math.deg(math.atan(f.Y, f.X)) + cfg.NorthOffset) % 360
 end
 
+-- Nose pitch (degrees, + = up) and the bank the ladder should tilt by (degrees, + = right wing
+-- down). The bank comes from the camera when it can be read, because the ladder has to line up
+-- with what's on screen; otherwise from the aircraft.
+local cameraRollWorks = nil   -- nil until the first try, then true / false
+local function getAttitude(pawn)
+    local f = pawn:GetActorForwardVector()
+    local pitch = math.deg(math.asin(math.max(-1, math.min(1, f.Z))))
+
+    local roll
+    if cfg.LadderCameraRoll ~= 0 and cameraRollWorks ~= false then
+        roll = try(function()
+            return player.controller.PlayerCameraManager:GetCameraRotation().Roll
+        end)
+        if cameraRollWorks == nil then
+            cameraRollWorks = type(roll) == 'number'
+            log('Ladder bank from ' .. (cameraRollWorks and 'camera' or 'aircraft'))
+        end
+    end
+    if type(roll) ~= 'number' then
+        roll = try(function() return pawn:K2_GetActorRotation().Roll end) or 0
+    end
+    return pitch, roll
+end
+
 --------------------------------------------------------------------------------------------------
 -- Tape layout (in HUD pixels, inside the compass box)
 --------------------------------------------------------------------------------------------------
@@ -300,6 +343,136 @@ end
 local function anchorTopCentre(slot)
     pcall(function() slot:SetAnchors({ Minimum = { X = 0.5, Y = 0 }, Maximum = { X = 0.5, Y = 0 } }) end)
     pcall(function() slot:SetAlignment({ X = 0.5, Y = 0 }) end)
+end
+
+-- The pitch ladder. A clipping window centred on the crosshair rotates with the bank; inside it a
+-- strip holding every rung (-80..80) slides up and down with the pitch, so each frame only moves
+-- one widget and turns one.
+local LADDER_WIDTH = 2 * (cfg.LadderGap + cfg.LadderRung + 60)
+
+local function buildLadder(root, newWidget)
+    local k, gap, rung = cfg.LadderPxPerDeg, cfg.LadderGap, cfg.LadderRung
+
+    local window = newWidget('/Script/UMG.CanvasPanel', 'AC8LadderWindow')
+    local windowSlot = root:AddChildToCanvas(window)
+    pcall(function() windowSlot:SetAnchors({ Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } }) end)
+    pcall(function() windowSlot:SetAlignment({ X = 0.5, Y = 0.5 }) end)
+    pcall(function() windowSlot:SetAutoSize(false) end)
+    pcall(function() windowSlot:SetSize({ X = LADDER_WIDTH, Y = cfg.LadderHeight }) end)
+    pcall(function() windowSlot:SetPosition({ X = 0, Y = cfg.LadderOffsetY }) end)
+    pcall(function() window:SetClipping(1) end)                       -- ClipToBounds
+    pcall(function() window:SetVisibility(VIS_HIT_TEST_INVISIBLE) end)
+    pcall(function() window:SetRenderTransformPivot({ X = 0.5, Y = 0.5 }) end)
+    pcall(function() window:SetRenderOpacity(cfg.LadderOpacity) end)
+
+    -- The strip is as tall as the whole ladder, and every rung is placed around its centre. (It has
+    -- to be full size: the game skips drawing a panel whose own box is outside the window, along
+    -- with everything in it.)
+    local strip = newWidget('/Script/UMG.CanvasPanel', 'AC8LadderStrip')
+    local stripSlot = window:AddChildToCanvas(strip)
+    pcall(function() stripSlot:SetAnchors({ Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } }) end)
+    pcall(function() stripSlot:SetAlignment({ X = 0.5, Y = 0.5 }) end)
+    pcall(function() stripSlot:SetAutoSize(false) end)
+    pcall(function() stripSlot:SetSize({ X = LADDER_WIDTH, Y = 2 * (90 * k + cfg.LadderHeight) }) end)
+
+    local CENTRE = { Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } }
+    local count = 0
+    local function bar(w, h, x, y, alignY)
+        count = count + 1
+        local image = newWidget('/Script/UMG.Image', 'AC8LBar' .. count)
+        pcall(function() image:SetColorAndOpacity(style.color) end)
+        local slot = strip:AddChildToCanvas(image)
+        pcall(function() slot:SetAnchors(CENTRE) end)
+        pcall(function() slot:SetAutoSize(false) end)
+        pcall(function() slot:SetSize({ X = w, Y = h }) end)
+        pcall(function() slot:SetAlignment({ X = 0.5, Y = alignY or 0.5 }) end)
+        pcall(function() slot:SetPosition({ X = x, Y = y }) end)
+    end
+    local function label(text, x, y)
+        count = count + 1
+        local tb = newWidget('/Script/UMG.TextBlock', 'AC8LText' .. count)
+        tb:SetText(FText(text))
+        applyStyle(tb, cfg.LadderLabelSize)
+        local slot = strip:AddChildToCanvas(tb)
+        pcall(function() slot:SetAnchors(CENTRE) end)
+        pcall(function() slot:SetAutoSize(true) end)
+        pcall(function() slot:SetAlignment({ X = 0.5, Y = 0.5 }) end)
+        pcall(function() slot:SetPosition({ X = x, Y = y }) end)
+    end
+
+    for p = -80, 80, 10 do
+        local y = -p * k
+        for _, side in ipairs({ -1, 1 }) do
+            if p == 0 then
+                -- Horizon: longer and thicker than the rungs.
+                local len = rung + 50
+                bar(len, 4, side * (gap + len / 2), y)
+            else
+                if p > 0 then
+                    bar(rung, 3, side * (gap + rung / 2), y)
+                else
+                    -- Below the horizon: dashed.
+                    local dash = rung / 5
+                    for i = 0, 2 do bar(dash, 3, side * (gap + dash / 2 + i * 2 * dash), y) end
+                end
+                -- Tick at the outer end (next to the number), pointing toward the horizon.
+                bar(3, 12, side * (gap + rung - 1), y, p > 0 and 0 or 1)
+                label(tostring(math.abs(p)), side * (gap + rung + 30), y)
+            end
+        end
+    end
+
+    -- Waterline "W": marks where the nose points. Fixed (it doesn't tilt); the ladder moves around it.
+    --   ____    /\    ____
+    --       \  /  \  /
+    --        \/    \/
+    if cfg.ShowWaterline ~= 0 then pcall(function()
+        local w = newWidget('/Script/UMG.CanvasPanel', 'AC8Waterline')
+        local wSlot = root:AddChildToCanvas(w)
+        pcall(function() wSlot:SetAnchors(CENTRE) end)
+        pcall(function() wSlot:SetAlignment({ X = 0.5, Y = 0.5 }) end)
+        pcall(function() wSlot:SetAutoSize(false) end)
+        pcall(function() wSlot:SetSize({ X = 160, Y = 60 }) end)
+        pcall(function() wSlot:SetPosition({ X = 0, Y = cfg.LadderOffsetY + cfg.WaterlineOffsetY }) end)
+        pcall(function() w:SetVisibility(VIS_HIT_TEST_INVISIBLE) end)
+
+        local dx, dy, arm, thick = 14, 16, 28, 3
+        local points = { { -2 * dx - arm, 0 }, { -2 * dx, 0 }, { -dx, dy }, { 0, 0 },
+                         { dx, dy }, { 2 * dx, 0 }, { 2 * dx + arm, 0 } }
+
+        -- A thick-line piece: w x h, centred on (x, y) (W coordinates), turned by angle degrees.
+        local function piece(wd, ht, x, y, angle)
+            count = count + 1
+            local image = newWidget('/Script/UMG.Image', 'AC8LBar' .. count)
+            pcall(function() image:SetColorAndOpacity(style.color) end)
+            local slot = w:AddChildToCanvas(image)
+            pcall(function() slot:SetAnchors(CENTRE) end)
+            pcall(function() slot:SetAutoSize(false) end)
+            pcall(function() slot:SetSize({ X = wd, Y = ht }) end)
+            pcall(function() slot:SetAlignment({ X = 0.5, Y = 0.5 }) end)
+            pcall(function() slot:SetPosition({ X = x, Y = y - dy / 2 }) end)
+            if angle ~= 0 then pcall(function() image:SetRenderTransformAngle(angle) end) end
+        end
+
+        local angles = {}
+        for i = 1, #points - 1 do
+            local a, b = points[i], points[i + 1]
+            local len = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+            angles[i] = math.deg(math.atan(b[2] - a[2], b[1] - a[1]))
+            piece(len, thick, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, angles[i])
+        end
+        -- Fill each corner with a small square turned halfway between its two lines, so the
+        -- joints are closed without the line ends sticking out past them.
+        for i = 2, #points - 1 do
+            piece(thick, thick, points[i][1], points[i][2], (angles[i - 1] + angles[i]) / 2)
+        end
+        pcall(function() w:SetRenderOpacity(cfg.LadderOpacity) end)
+        ui.waterline = w
+    end) end
+
+    ui.ladder, ui.ladderSlot, ui.ladderStripSlot = window, windowSlot, stripSlot
+    ui.ladderPitch, ui.ladderRoll = nil, nil
+    log(string.format('Pitch ladder built (%d widgets)', count))
 end
 
 local function buildTape()
@@ -389,6 +562,11 @@ local function buildTape()
         ui.hint, ui.hintSlot = hint, slot
     end)
 
+    -- Always built, so F8 can show it at any time; ShowLadder only decides whether it's visible.
+    ui.ladder, ui.waterline = nil, nil
+    local ok, err = pcall(buildLadder, root, newWidget)
+    if not ok then log('Pitch ladder failed: ' .. tostring(err)) end
+
     ui.box, ui.boxSlot, ui.anchor = box, boxSlot, label
     ui.visible, ui.lastHeading, ui.headingText = true, nil, nil
     log(string.format('Compass built (%d marks)', #ui.marks))
@@ -443,6 +621,26 @@ local function drawTape(heading)
             ui.headingText = text
         end
     end
+end
+
+-- Slides the rung strip to the pitch and turns the window against the bank, only when they change.
+local function drawLadder(pitch, roll)
+    if not ui.ladder then return end
+    if not ui.ladderPitch or math.abs(pitch - ui.ladderPitch) >= 0.05 then
+        ui.ladderPitch = pitch
+        pcall(function() ui.ladderStripSlot:SetPosition({ X = 0, Y = pitch * cfg.LadderPxPerDeg }) end)
+    end
+    if not ui.ladderRoll or math.abs(roll - ui.ladderRoll) >= 0.1 then
+        ui.ladderRoll = roll
+        pcall(function() ui.ladder:SetRenderTransformAngle(-roll) end)
+    end
+end
+
+-- Shows or hides the ladder together with its W.
+local function setLadderVisible(on)
+    local v = on and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED
+    if valid(ui.ladder) then pcall(function() ui.ladder:SetVisibility(v) end) end
+    if valid(ui.waterline) then pcall(function() ui.waterline:SetVisibility(v) end) end
 end
 
 --------------------------------------------------------------------------------------------------
@@ -517,7 +715,7 @@ end
 local function togglePlacement()
     if not valid(ui.box) then log('F7: start a mission first, the compass is not on screen yet'); return end
     placing = not placing
-    if not placing then savePlacement() end
+    if not placing then saveSettings() end
     applyPlacement()
 end
 
@@ -545,7 +743,16 @@ local function stepResize(d)
     end)
 end
 
+-- F8: show / hide the pitch ladder (saved, so it stays that way next time).
+local function toggleLadder()
+    cfg.ShowLadder = cfg.ShowLadder ~= 0 and 0 or 1
+    if ui.visible then setLadderVisible(cfg.ShowLadder ~= 0) end
+    ui.ladderPitch, ui.ladderRoll = nil, nil   -- redraw from scratch when it comes back
+    saveSettings()
+end
+
 RegisterKeyBind(Key.F7, onKey(togglePlacement))
+RegisterKeyBind(Key.F8, onKey(toggleLadder))
 RegisterKeyBind(Key.R, onKey(resetPlacement))
 RegisterKeyBind(Key.T, stepMove(0, -1))
 RegisterKeyBind(Key.G, stepMove(0, 1))
@@ -564,6 +771,7 @@ local function hideCompass()
     if ui.visible then
         if valid(ui.box) then pcall(function() ui.box:SetVisibility(VIS_COLLAPSED) end) end
         if valid(ui.hint) then pcall(function() ui.hint:SetVisibility(VIS_COLLAPSED) end) end
+        setLadderVisible(false)
     end
     ui.visible = false
 end
@@ -571,6 +779,7 @@ end
 local function showCompass()
     if ui.visible then return end
     pcall(function() ui.box:SetVisibility(VIS_HIT_TEST_INVISIBLE) end)
+    setLadderVisible(cfg.ShowLadder ~= 0)
     if placing and valid(ui.hint) then pcall(function() ui.hint:SetVisibility(VIS_HIT_TEST_INVISIBLE) end) end
     ui.visible = true
 end
@@ -580,7 +789,7 @@ local function tick()
 
     local pawn, isPlane = getPlayerPlane()
     if not (pawn and isPlane) then
-        if placing then placing = false; savePlacement() end   -- mission ended mid-placement
+        if placing then placing = false; saveSettings() end   -- mission ended mid-placement
         hideCompass()
         return
     end
@@ -599,6 +808,8 @@ local function tick()
     if ui.hiddenByView then hideCompass(); return end
     showCompass()
 
+    if ui.ladder and cfg.ShowLadder ~= 0 then drawLadder(getAttitude(pawn)) end
+
     local heading = getHeading(pawn)
     if ui.lastHeading and math.abs(heading - ui.lastHeading) < 0.05 then return end
     ui.lastHeading = heading
@@ -616,4 +827,4 @@ do
     end)
 end
 
-log(string.format('Ready v1.0.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))
+log(string.format('Ready v1.1.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))

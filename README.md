@@ -6,6 +6,11 @@ In the third-person view, ACE COMBAT 8 only shows directions on the mini map; th
 first-person views are the only ones with a compass. This mod adds one to the third-person HUD, so
 you can read your heading at a glance, the same way you read speed and altitude.
 
+It also adds a **pitch ladder** around the crosshair: a horizon line and a rung every 10°, tilting
+with your bank, with a fixed "W" marking where your nose points. Rungs below the horizon are dashed,
+so even inside a cloud or upside down you can tell where the ground is. Press **F8** to show or hide
+it.
+
 ![The compass on the flight HUD, heading west](media/screenshot_flight.png)
 
 ## Requirements
@@ -43,8 +48,10 @@ While doing a mission:
 | **Hold F / H** | Move left / right |
 | **Hold + / -** | Bigger / smaller |
 | **R** | Back to the default spot and size |
+| **F8** | Show / hide the pitch ladder (works any time) |
 
-The keys only move the compass while placement mode is on. Placement is saved to `config.ini`.
+T/F/G/H, + / - and R only do something while placement mode is on. Placement and the F8 choice are
+saved to `config.ini`.
 
 ![Placement mode, with the help line under the compass](media/screenshot_placement.png)
 
@@ -60,7 +67,15 @@ The keys only move the compass while placement mode is on. Placement is saved to
 | `MoveSpeed` | 150 | Placement speed when holding a key (pixels per second). |
 | `LabelSize` / `CardinalSize` / `HeadingSize` | 22 / 30 / 28 | Text sizes. |
 | `ShowHeading` | 1 | Show the heading number under the tape (0 = hide). |
-| `ShowInCockpit` / `ShowInFirstPerson` | 0 / 0 | Also show the tape in those camera views (1 = show). |
+| `ShowInCockpit` / `ShowInFirstPerson` | 0 / 0 | Also show the compass and ladder in those camera views (1 = show). |
+| `ShowLadder` | 1 | Show the pitch ladder (0 = hide). F8 switches it in-game and updates this line. |
+| `LadderPxPerDeg` | 12 | Ladder spacing: HUD pixels per degree of pitch. |
+| `LadderGap` / `LadderRung` | 70 / 110 | Gap each side of the crosshair / length of each half-rung. |
+| `LadderHeight` | 420 | Height of the window the ladder shows through. |
+| `LadderOffsetY` | 0 | Moves the ladder up (negative) or down (positive) if it isn't on the crosshair. |
+| `LadderLabelSize` / `LadderOpacity` | 20 / 0.85 | Rung number size / ladder opacity. |
+| `LadderCameraRoll` | 1 | 1 = tilt with the camera (lines up with the screen), 0 = with the aircraft. |
+| `ShowWaterline` / `WaterlineOffsetY` | 1 / 0 | Show the "W" nose marker / move it below (+) or above (-) the crosshair. |
 | `UpdateMs` | 16 | Refresh interval in milliseconds. Raise to 33 on slower PCs. |
 
 Restart the game after editing `config.ini` by hand.
@@ -79,7 +94,7 @@ Restart the game after editing `config.ini` by hand.
    | What the log says | What it means | What to do |
    |---|---|---|
    | No `[AC8Compass]` lines at all | UE4SS didn't load the mod | Check that `enabled.txt` is in `ue4ss\Mods\AC8Compass\`, or that the mod is switched on in ACE8 Mod Launcher. |
-   | `Ready v1.0.0 ...` but no `Compass built` | The mod is running but hasn't found the flight HUD | Start a mission and fly for a few seconds. If it still doesn't appear, a game update may have changed the HUD. |
+   | `Ready v1.1.0 ...` but no `Compass built` | The mod is running but hasn't found the flight HUD | Start a mission and fly for a few seconds. If it still doesn't appear, a game update may have changed the HUD. |
    | `HUD root panel not found` | The game's HUD layout is different from the tested version | Most likely a game update. Please report it. |
    | `Error: ...` | Something went wrong | Please report it, with the error line. |
 
@@ -97,8 +112,17 @@ for the labels. Every frame it reads the aircraft's forward vector, turns it int
 and slides the marks into place. It only touches a widget when its position, opacity or visibility
 actually changes.
 
+The pitch ladder is a clipping window centred on the crosshair that rotates against the bank. Inside
+it, a strip holding every rung slides up and down with the pitch, so each frame moves one widget
+and turns one. The bank comes from the camera, so the ladder lines up with what's on screen.
+
 UE4SS's object lookup has to scan every object in memory in this game, so the player controller
 is looked up once and cached rather than searched for every frame.
+
+## Changelog
+
+- **1.1.0:** Pitch ladder and "W" nose marker around the crosshair (suggested by a Nexus user).
+- **1.0.0:** First release.
 
 ## Credits
 
