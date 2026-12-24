@@ -1,6 +1,6 @@
 # Third-Person Flight HUD for ACE COMBAT 8
 
-![The compass sliding along the top of the HUD during a turn](media/compass.gif)
+![Rolling into a dive through a cloud: the dashed rungs keep showing which way is down](media/flight_hud.gif)
 
 The third-person view in ACE COMBAT 8 has no compass (directions are only on the mini map) and no
 pitch ladder. This mod adds both to the third-person HUD, in the game's own font and colour.
@@ -11,7 +11,11 @@ pitch ladder. This mod adds both to the third-person HUD, in the game's own font
   marking where your nose points. Rungs below the horizon are dashed, so even inside a cloud or
   upside down you can tell where the ground is. Press **F8** to show or hide it.
 
-![The compass on the flight HUD, heading west](media/screenshot_flight.png)
+![Level flight: the compass above the crosshair, the pitch ladder around it](media/screenshot_flight.png)
+
+| Inside a cloud | Banked hard |
+|---|---|
+| ![Diving inside a cloud, the dashed rungs showing the nose is below the horizon](media/screenshot_cloud.png) | ![A steep bank, with the ladder tilted to match the horizon](media/screenshot_bank.png) |
 
 ## Requirements
 
