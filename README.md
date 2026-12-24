@@ -17,7 +17,7 @@ cockpit and first-person views too.
 - **Flight data** next to SPEED and ALT:
   - **M:** Mach number, from your speed and the speed of sound at your altitude.
   - **α:** angle of attack, the angle between your nose and the direction you're actually flying.
-  - **G:** G meter (scaled, see [the note below](#about-the-g-meter)).
+  - **G:** G meter, an approximation for a realistic feel (see [the note below](#about-the-g-meter)).
   - **A/B:** a boxed light above SPEED while the afterburner is lit.
   - **VS:** vertical speed above ALT, in m/s or ft/min.
 - **Weapon and flare status** under ALT, read from the game's weapon panel: `MSL RDY 2/2`,
@@ -193,14 +193,18 @@ Restart the game after editing `config.ini` by hand. Each line is explained in t
 ## About the G meter
 
 ACE COMBAT's arcade flight model turns far harder than a real aircraft, so its raw G reaches
-20 G and more in hard turns. The G meter keeps gravity's part real (level flight reads
-1.0, inverted -1.0) and scales the manoeuvring part by `GMeterScale` (0.25 by default). Above
-5 G it bends smoothly toward 9 G and never passes it, like a modern fighter's limit. So it reads
-like a real fighter's G meter, but it's **not the game's raw G**. Set `GMeterScale = 1` and
-`GMeterCurve = 0` to see the raw value.
+20 G and more in hard turns. The G meter is meant to **feel** realistic, not to be an exact
+reading. It keeps gravity's part real (level flight reads 1.0, inverted -1.0) and scales the
+manoeuvring part by `GMeterScale` (0.25 by default). Above 5 G it bends smoothly toward 9 G and
+never passes it, roughly a modern fighter's limit.
 
-Mach, angle of attack and vertical speed are the real values from the aircraft's speed, direction
-and altitude.
+So the numbers stay in a believable range and rise and fall with how hard you pull, but they're
+an approximation. They don't try to match what a real aircraft would pull in the same manoeuvre,
+and they're **not the game's raw G**. Set `GMeterScale = 1` and `GMeterCurve = 0` to see the raw
+value.
+
+Mach, angle of attack and vertical speed are not approximated: they're the real values from the
+aircraft's speed, direction and altitude.
 
 ## Notes
 
