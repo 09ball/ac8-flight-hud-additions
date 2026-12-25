@@ -1,5 +1,5 @@
 --[[
-    Flight HUD Additions for ACE COMBAT 8 (formerly Third-Person Flight HUD)     v1.2.0
+    Flight HUD Additions for ACE COMBAT 8 (formerly Third-Person Flight HUD)     v1.3.0
     A UE4SS Lua mod.
 
     Adds a sliding heading tape to the flight HUD:
@@ -57,10 +57,10 @@ local cfg = {
     -- Per camera view (the cockpit and first-person views have a HUD of their own, so nothing
     -- shows there by default): 1 = also show that part in that view. ...Sway = move with the
     -- game's HUD sway there, like SPEED / ALT.
-    CockpitCompass = 0, CockpitLadder = 0, CockpitMach = 0, CockpitAoA = 0, CockpitGMeter = 0,
+    CockpitCompass = 0, CockpitLadder = 0, CockpitMach = 0, CockpitAoA = 0, CockpitGMeter = 0, CockpitOverG = 0,
     CockpitVSI = 0, CockpitAB = 0, CockpitWeapons = 0, CockpitFlares = 0, CockpitSway = 1,
     FirstPersonCompass = 0, FirstPersonLadder = 0, FirstPersonMach = 0, FirstPersonAoA = 0,
-    FirstPersonGMeter = 0, FirstPersonVSI = 0, FirstPersonAB = 0, FirstPersonWeapons = 0,
+    FirstPersonGMeter = 0, FirstPersonOverG = 0, FirstPersonVSI = 0, FirstPersonAB = 0, FirstPersonWeapons = 0,
     FirstPersonFlares = 0, FirstPersonSway = 1,
     ShowCompass       = 1,   -- heading tape (F9 switches it in-game)
     ShowLadder        = 1,   -- pitch ladder around the crosshair (F8 switches it in-game)
@@ -83,16 +83,28 @@ local cfg = {
     AoASmoothing      = 0.20,-- seconds
     AoALabel          = 1,   -- 1 = the Greek alpha, 0 = "AOA" (if the HUD font lacks alpha)
     SideLabelGap      = 140, -- "M" / alpha end this far left of the number's right edge
+    SideLabelAlign    = 1,   -- 1 = M / alpha / G centred on one column, 0 = right-aligned
     CueInfoX          = 162, -- weapon/flare status starts this far right of the name's start
     ShowGMeter        = 1,   -- G meter (SPEED side, next line; scaled)
     GMeterSize        = 36,  -- text size of the SPEED side lines and A/B
     GMeterSmoothing   = 0.30,-- seconds
-    GMeterScale       = 0.25, -- scales the manoeuvring part only; 1 = the game's real G
+    GMeterScale       = 0.18, -- scales the manoeuvring part only; 1 = the game's raw G
     GMeterCurve       = 1,   -- 1 = soft limit below, 0 = none
-    GMeterKnee        = 5,   -- exact up to here...
-    GMeterMax         = 9,   -- ...then bends toward this, never past it
+    GMeterKnee        = 9,   -- exact up to here...
+    GMeterMax         = 14,  -- ...then bends toward this, never past it
     GMeterKneeNeg     = -1,  -- the same for negative G
     GMeterMin         = -3,
+    ShowOverG         = 1,   -- "OVERLOAD 9G" under the crosshair at high G
+    OverGStyle        = 3,   -- 0 steady, 1 flashing, 2 steady then flashing, 3 like 2 + "HIGH OVERLOAD"
+    OverGThreshold    = 9,   -- from this G (on the approximate G meter)...
+    OverGHoldSeconds  = 1,   -- ...held for this long (0 = straight away)
+    OverGSevere       = 11,  -- the flashing (2) / HIGH OVERLOAD (3) stage from this G...
+    OverGSevereHoldSeconds = 0, -- ...held for this long
+    OverGPosX         = 0,   -- its centre, from the screen centre (HUD units; F7 twice to place it)
+    OverGPosY         = 1480,-- its centre, from the top of the screen (HUD units; 740 px at 1080p)
+    OverGScale        = 1,   -- size multiplier (F7 placement, + / -)
+    OverGSize         = 40,  -- text size
+    OverGFlashRate    = 3,   -- flashes per second (0 = steady)
     ShowThrottle      = 1,   -- Boxed "A/B" above the SPEED label while on afterburner
     ShowVSI           = 1,   -- Vertical speed (m/s) above the ALT label
     VSIPosX           = 532, -- where "VS" starts (ALT box tip), from the screen centre (HUD units)
@@ -118,22 +130,130 @@ local cfg = {
     UpdateMs     = 16,
 }
 
-local function loadConfig()
-    local f = io.open(CONFIG, 'r')
-    if not f then log('config.ini not found, using defaults'); return end
+--------------------------------------------------------------------------------------------------
+-- Settings that survive updates
+--
+-- An update (by hand or with ACE8 Mod Launcher, which replaces the whole mod folder) brings a fresh
+-- config.ini. So every value that differs from the defaults is also kept in a small backup file in
+-- the game's own save folder, which updates never touch. The two are tied together by a stamp
+-- (SettingsStamp in both files):
+--   same stamp      -> this is the player's own config.ini: it counts (also for values set back
+--                      to their default), and the backup is refreshed from it.
+--   different stamp -> a fresh config.ini (it ships with 0): the backup's values are applied and
+--                      written into it, so config.ini shows the player's settings again.
+--------------------------------------------------------------------------------------------------
+
+local DEFAULTS = {}
+for k, v in pairs(cfg) do DEFAULTS[k] = v end
+
+local BACKUP = nil
+do
+    local appData = os.getenv('LOCALAPPDATA')
+    if appData then
+        BACKUP = appData .. '\\BANDAI NAMCO Entertainment\\ACE COMBAT 8\\Saved\\Config\\FlightHUDAdditions.ini'
+    end
+end
+
+local fileValues = {}   -- what config.ini says (not the Mod Settings menu): the base for the backup
+local stamp = 0
+
+local function readIni(path)
+    local f = path and io.open(path, 'r')
+    if not f then return nil end
     local text = f:read('*a'):gsub('^\239\187\191', '')   -- strip a UTF-8 BOM if present
     f:close()
+    local values, fileStamp, unknown = {}, 0, {}
     for raw in text:gmatch('[^\r\n]+') do
         local line = raw:match('^%s*(.-)%s*$')
         if line ~= '' and not line:match('^[#;%[]') then
             local key, value = line:match('^(%w+)%s*=%s*(%-?[%d%.]+)$')
-            if key and cfg[key] ~= nil and tonumber(value) then
-                cfg[key] = tonumber(value)
+            if key == 'SettingsStamp' then
+                fileStamp = tonumber(value) or 0
+            elseif key and cfg[key] ~= nil and tonumber(value) then
+                values[key] = tonumber(value)
             else
-                log('Ignoring unknown config line: ' .. line)
+                unknown[#unknown + 1] = line
             end
         end
     end
+    return values, fileStamp, unknown
+end
+
+local function formatNumber(v)
+    if v == math.floor(v) then return string.format('%d', v) end
+    return (string.format('%.4f', v):gsub('0+$', ''):gsub('%.$', ''))
+end
+
+-- Sets "Key = value" lines in config.ini, keeping every other line and comment as is; keys that
+-- aren't there yet are added at the end.
+local function writeConfigValues(values, order)
+    local text = ''
+    local f = io.open(CONFIG, 'r')
+    if f then text = f:read('*a'); f:close() end
+
+    local lines, written = {}, {}
+    for line in (text .. '\n'):gmatch('([^\n]*)\n') do
+        line = line:gsub('\r$', '')
+        local key = line:match('^%s*(%w+)%s*=')
+        if key and values[key] then
+            line = key .. ' = ' .. values[key]
+            written[key] = true
+        end
+        lines[#lines + 1] = line
+    end
+    while #lines > 0 and lines[#lines] == '' do lines[#lines] = nil end
+    for _, key in ipairs(order) do
+        if values[key] and not written[key] then lines[#lines + 1] = key .. ' = ' .. values[key] end
+    end
+
+    local out = io.open(CONFIG, 'w')
+    if not out then log('Could not write config.ini'); return false end
+    out:write(table.concat(lines, '\n'), '\n')   -- text mode: Windows adds the \r itself
+    out:close()
+    return true
+end
+
+-- Writes the backup: the stamp and every config.ini value that differs from the default.
+local function writeBackup()
+    if not BACKUP then return end
+    local keys = {}
+    for k, v in pairs(fileValues) do
+        if DEFAULTS[k] ~= nil and v ~= DEFAULTS[k] then keys[#keys + 1] = k end
+    end
+    table.sort(keys)
+    local out = io.open(BACKUP, 'w')
+    if not out then log('Could not write the settings backup: ' .. BACKUP); return end
+    out:write('; Flight HUD Additions (AC8Compass): your settings, kept here so mod updates don\'t\n')
+    out:write('; reset them. Written by the mod; edit config.ini instead. Delete this file to go\n')
+    out:write('; back to the defaults the next time config.ini is replaced.\n')
+    out:write('SettingsStamp = ', formatNumber(stamp), '\n')
+    for _, k in ipairs(keys) do out:write(k, ' = ', formatNumber(fileValues[k]), '\n') end
+    out:close()
+end
+
+local function loadConfig()
+    local values, iniStamp, unknown = readIni(CONFIG)
+    if not values then log('config.ini not found, using defaults'); values, iniStamp, unknown = {}, 0, {} end
+    for _, line in ipairs(unknown) do log('Ignoring unknown config line: ' .. line) end
+    local saved, savedStamp = readIni(BACKUP)
+
+    for k, v in pairs(values) do fileValues[k] = v end
+    if saved and savedStamp ~= 0 and savedStamp == iniStamp then
+        stamp = iniStamp                       -- the player's own config.ini: it counts
+    else
+        stamp = (saved and savedStamp ~= 0) and savedStamp or (os.time() % 1000000000)
+        local restore, order = { SettingsStamp = formatNumber(stamp) }, { 'SettingsStamp' }
+        local count = 0
+        for k, v in pairs(saved or {}) do
+            fileValues[k] = v
+            restore[k], order[#order + 1] = formatNumber(v), k
+            count = count + 1
+        end
+        writeConfigValues(restore, order)
+        if count > 0 then log(string.format('New config.ini: restored %d of your settings from the backup', count)) end
+    end
+    for k, v in pairs(fileValues) do cfg[k] = v end
+    writeBackup()
 end
 
 -- What's on screen right now. F8 / F9 switch these; settings (config.ini or the Mod Settings
@@ -153,46 +273,32 @@ local function settingsConnected()
     return ok and state == 'ready'
 end
 
--- Writes PosX / PosY / Scale / ShowCompass / ShowLadder back into config.ini, keeping every other
--- line and comment as is.
-local SAVED_KEYS = { 'PosX', 'PosY', 'Scale', 'ShowCompass', 'ShowLadder' }
+-- Writes the compass's PosX / PosY / Scale and the over-G warning's (F7) and ShowCompass / ShowLadder (F8 / F9) into config.ini, keeping
+-- every other line and comment, and refreshes the backup. With Mod Settings connected the menu owns
+-- ShowCompass / ShowLadder, so only the placement is written.
 local function saveSettings()
     cfg.PosX  = math.floor(cfg.PosX + 0.5)
     cfg.PosY  = math.floor(cfg.PosY + 0.5)
     cfg.Scale = math.floor(cfg.Scale * 100 + 0.5) / 100
-    local values = {
-        PosX       = string.format('%d', cfg.PosX),
-        PosY       = string.format('%d', cfg.PosY),
-        Scale      = string.format('%.2f', cfg.Scale),
-        ShowCompass = cfg.ShowCompass ~= 0 and '1' or '0',
-        ShowLadder = cfg.ShowLadder ~= 0 and '1' or '0',
-    }
-
-    local text = ''
-    local f = io.open(CONFIG, 'r')
-    if f then text = f:read('*a'); f:close() end
-
-    local lines, written = {}, {}
-    for line in (text .. '\n'):gmatch('([^\n]*)\n') do
-        line = line:gsub('\r$', '')
-        local key = line:match('^%s*(%w+)%s*=')
-        if key and values[key] then
-            line = key .. ' = ' .. values[key]
-            written[key] = true
-        end
-        lines[#lines + 1] = line
+    cfg.OverGPosX  = math.floor(cfg.OverGPosX + 0.5)
+    cfg.OverGPosY  = math.floor(cfg.OverGPosY + 0.5)
+    cfg.OverGScale = math.floor(cfg.OverGScale * 100 + 0.5) / 100
+    local order = { 'PosX', 'PosY', 'Scale', 'OverGPosX', 'OverGPosY', 'OverGScale' }
+    if not settingsConnected() then
+        order[#order + 1], order[#order + 2] = 'ShowCompass', 'ShowLadder'
     end
-    while #lines > 0 and lines[#lines] == '' do lines[#lines] = nil end
-    for _, key in ipairs(SAVED_KEYS) do
-        if not written[key] then lines[#lines + 1] = key .. ' = ' .. values[key] end
+    local values = {}
+    for _, k in ipairs(order) do
+        local v = cfg[k]
+        if k == 'ShowCompass' or k == 'ShowLadder' then v = (v ~= 0) and 1 or 0 end
+        fileValues[k] = v
+        values[k] = k == 'Scale' and string.format('%.2f', v) or formatNumber(v)
     end
-
-    local out = io.open(CONFIG, 'w')
-    if not out then log('Could not write config.ini'); return end
-    out:write(table.concat(lines, '\n'), '\n')   -- text mode: Windows adds the \r itself
-    out:close()
-    log(string.format('Settings saved: PosX=%d PosY=%d Scale=%.2f ShowCompass=%s ShowLadder=%s',
-        cfg.PosX, cfg.PosY, cfg.Scale, values.ShowCompass, values.ShowLadder))
+    if writeConfigValues(values, order) then
+        writeBackup()
+        log(string.format('Settings saved: PosX=%d PosY=%d Scale=%.2f, over-G at %d,%d x%.2f',
+            cfg.PosX, cfg.PosY, cfg.Scale, cfg.OverGPosX, cfg.OverGPosY, cfg.OverGScale))
+    end
 end
 
 loadConfig()
@@ -306,6 +412,7 @@ local VIEW_ITEMS = {
     { key = 'mach', name = 'Mach', label = 'Mach number' },
     { key = 'aoa', name = 'AoA', label = 'Angle of attack' },
     { key = 'gmeter', name = 'GMeter', label = 'G meter' },
+    { key = 'overg', name = 'OverG', label = 'Over-G warning' },
     { key = 'vsi', name = 'VSI', label = 'Vertical speed' },
     { key = 'throttle', name = 'AB', label = 'Afterburner (A/B)' },
     { key = 'cue', name = 'Weapons', label = 'Weapon status' },
@@ -653,7 +760,7 @@ local function buildTape()
         anchorTopCentre(slot)
         pcall(function() slot:SetAutoSize(true) end)
         hint:SetVisibility(VIS_COLLAPSED)
-        ui.hint, ui.hintSlot = hint, slot
+        ui.hint, ui.hintSlot, ui.hintText = hint, slot, PLACEMENT_HELP
     end)
 
     -- A readout row in fixed columns, so labels and words stay put while the numbers change.
@@ -674,20 +781,25 @@ local function buildTape()
             applyStyle(t, size)
             local s = panel:AddChildToCanvas(t)
             pcall(function() s:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 0, Y = 0 } }) end)
-            pcall(function() s:SetAlignment({ X = c.align, Y = 0 }) end)
+            pcall(function() s:SetAlignment({ X = c.align, Y = c.alignY or 0 }) end)
             pcall(function() s:SetAutoSize(true) end)
             pcall(function() s:SetPosition({ X = c.x, Y = 0 }) end)
             parts[i] = { w = t, text = c.text or '' }
         end
-        return panel, parts
+        return panel, parts, slot
     end
 
     -- Mach number and angle of attack under the SPEED box: the label ("M", alpha)
     -- ends SideLabelGap units left of the SPEED tip, the number ends at the tip.
     ui.mach, ui.machParts, ui.aoa, ui.aoaParts = nil, nil, nil, nil
     local function sideRow(name, label, x, y)
+        -- Labels centred on one column (its right edge SideLabelGap left of the tip, its width
+        -- about one "M"), or with SideLabelAlign = 0 right-aligned to that edge.
+        local labelCol = cfg.SideLabelAlign ~= 0
+            and { x = -cfg.SideLabelGap - cfg.GMeterSize * 0.47, align = 0.5, text = label }
+            or { x = -cfg.SideLabelGap, align = 1, text = label }
         return newRow(name, x, y, cfg.GMeterSize, {
-            { x = -cfg.SideLabelGap, align = 1, text = label },
+            labelCol,
             { x = 0, align = 1 },
         })
     end
@@ -707,6 +819,15 @@ local function buildTape()
     ui.gmeter, ui.gmeterParts = nil, nil
     if cfg.ShowGMeter ~= 0 then pcall(function()
         ui.gmeter, ui.gmeterParts = sideRow('AC8GMeter', 'G', cfg.FlightDataX, nextFlightY())
+    end) end
+
+    -- Over-G warning under the crosshair: one centred text, empty until the G gets high.
+    ui.overg, ui.overgParts, ui.overgOn, ui.overgText, ui.overgOpacity = nil, nil, false, '', nil
+    ui.overgSince, ui.overgSevere, ui.overgFlashing, ui.overgSevereSince = nil, false, false, nil
+    if cfg.ShowOverG ~= 0 then pcall(function()
+        ui.overg, ui.overgParts, ui.overgSlot = newRow('AC8OverG', cfg.OverGPosX, cfg.OverGPosY, cfg.OverGSize, {
+            { x = 0, align = 0.5, alignY = 0.5 },   -- OverGPosX / OverGPosY = the text's centre
+        })
     end) end
 
     -- Afterburner indicator: a boxed "A/B" above the SPEED label, like the cockpit's.
@@ -922,9 +1043,13 @@ end
 -- The arcade flight model exaggerates manoeuvres (hard turns reach 20-30 G, spikes past 100), so
 -- only the manoeuvring part is scaled (GMeterScale); the gravity part stays real. The result
 -- then goes through a soft limit: unchanged between GMeterKneeNeg and GMeterKnee, then bending
--- smoothly toward GMeterMax / GMeterMin (9 / -3, a modern fighter's limits), never past them.
+-- smoothly toward GMeterMax / GMeterMin (10 / -3 by default), never past them.
 local GRAVITY = 980.665
 local gstate = { t = nil, v = nil, m = 0 }
+
+-- F7 placement mode (see "Placement mode" below); declared here for the over-G preview.
+-- placeTarget: 'compass', then 'overg' after a second F7.
+local placing, placeTarget = false, 'compass'
 
 local function tanh(x)                          -- Lua 5.4 has no math.tanh
     if x > 20 then return 1 end
@@ -941,15 +1066,18 @@ end
 
 local function gCurve(n)
     if cfg.GMeterCurve == 0 then return n end   -- 0 = no soft limit
-    if n > cfg.GMeterKnee then return softLimit(n, cfg.GMeterKnee, cfg.GMeterMax) end
+    if n > cfg.GMeterKnee then   -- a ceiling at or below the knee just caps the reading there
+        return softLimit(n, cfg.GMeterKnee, math.max(cfg.GMeterKnee, cfg.GMeterMax))
+    end
     if n < cfg.GMeterKneeNeg then return softLimit(n, cfg.GMeterKneeNeg, cfg.GMeterMin) end
     return n
 end
 
-local function resetGMeter() gstate.t, gstate.v, gstate.m = nil, nil, 0 end
+local function resetGMeter() gstate.t, gstate.v, gstate.m, gstate.shown = nil, nil, 0, nil end
 
-local function updateGMeter(pawn)
-    if not valid(ui.gmeter) then return end
+-- Works out the (approximate) G once per frame into gstate.shown; used by the G meter line and
+-- the over-G warning.
+local function computeG(pawn)
     local t = try(function() return pawn:GetGameTimeSinceCreation() end)
     local v = try(function() return pawn:GetVelocity() end)
     local up = try(function() return pawn:GetActorUpVector() end)
@@ -970,10 +1098,73 @@ local function updateGMeter(pawn)
     end
     gstate.t, gstate.v = t, { vx, vy, vz }
 
-    local shown = gCurve(up.Z + gstate.m * cfg.GMeterScale)
-    local text = string.format('%.1f', shown)
+    gstate.shown = gCurve(up.Z + gstate.m * cfg.GMeterScale)
+end
+
+local function updateGMeter()
+    if not valid(ui.gmeter) or not gstate.shown then return end
+    local text = string.format('%.1f', gstate.shown)
     if text == '-0.0' then text = '0.0' end
     setRow(ui.gmeterParts, nil, text)
+end
+
+-- Over-G warning: "OVERLOAD 8G" under the crosshair once the G meter's value has stayed at or above
+-- OverGThreshold for OverGHoldSeconds (so quick spikes don't set it off). The number follows the G
+-- (whole G, rounded down). It goes away 0.3 G below the threshold, so it doesn't flicker right at
+-- the edge. OverGStyle: 0 = steady, 1 = flashing, 2 = steady, flashing from OverGSevere,
+-- 3 = like 2 but "HIGH OVERLOAD" from OverGSevere.
+local function overGSevere(g, now)
+    if cfg.OverGStyle < 2 then return false end
+    if ui.overgSevere and g >= cfg.OverGSevere - 0.3 then return true end
+    if g < cfg.OverGSevere then ui.overgSevereSince = nil; return false end
+    ui.overgSevereSince = ui.overgSevereSince or now
+    return now - ui.overgSevereSince >= cfg.OverGSevereHoldSeconds
+end
+
+local function updateOverG(now)
+    if not valid(ui.overg) then return end
+    if placing and placeTarget == 'overg' then   -- F7 placement: a steady preview at its widest
+        local text = cfg.OverGStyle == 3 and string.format('HIGH OVERLOAD %dG', math.floor(cfg.OverGSevere))
+            or string.format('OVERLOAD %dG', math.floor(cfg.OverGThreshold))
+        if text ~= ui.overgText then ui.overgText = text; setRow(ui.overgParts, text) end
+        ui.overgOn, ui.overgSince, ui.overgSevere, ui.overgFlashing, ui.overgSevereSince = true, nil, false, false, nil
+        if ui.overgOpacity ~= 1 then ui.overgOpacity = 1; pcall(function() ui.overg:SetRenderOpacity(1) end) end
+        return   -- afterwards the next frame clears it again (unless the G is really that high)
+    end
+    local g = gstate.shown
+    local above = g ~= nil and g >= cfg.OverGThreshold
+    if above then
+        ui.overgSince = ui.overgSince or now
+    elseif not (ui.overgOn and g ~= nil and g >= cfg.OverGThreshold - 0.3) then
+        ui.overgSince = nil
+    end
+    local held = ui.overgSince ~= nil and now - ui.overgSince >= cfg.OverGHoldSeconds
+    local on = g ~= nil and ((above and held) or (ui.overgOn and g >= cfg.OverGThreshold - 0.3))
+    local severe = on and overGSevere(g, now)
+    if not on then ui.overgSevereSince = nil end
+    if on then
+        local word = (severe and cfg.OverGStyle == 3) and 'HIGH OVERLOAD' or 'OVERLOAD'
+        local text = string.format('%s %dG', word, math.floor(math.max(cfg.OverGThreshold, g)))
+        if text ~= ui.overgText then
+            ui.overgText = text
+            setRow(ui.overgParts, text)
+        end
+    elseif ui.overgOn then
+        ui.overgText = ''
+        setRow(ui.overgParts, '')
+    end
+    local flashing = on and (cfg.OverGStyle == 1 or severe)
+    if flashing and not ui.overgFlashing then ui.overgStart = now end   -- each flash stage starts visible
+    ui.overgOn, ui.overgSevere, ui.overgFlashing = on, severe, flashing
+
+    local opacity = 1
+    if flashing and cfg.OverGFlashRate > 0 and ((now - (ui.overgStart or now)) * cfg.OverGFlashRate) % 1 >= 0.5 then
+        opacity = 0
+    end
+    if opacity ~= ui.overgOpacity then
+        ui.overgOpacity = opacity
+        pcall(function() ui.overg:SetRenderOpacity(opacity) end)
+    end
 end
 
 -- Mach number: true airspeed over the speed of sound at the aircraft's altitude
@@ -1303,7 +1494,12 @@ end
 -- Placement mode
 --------------------------------------------------------------------------------------------------
 
-local placing = false
+-- What F7 moves: the compass first, then (F7 again) the over-G warning; F7 once more saves.
+local PLACE_KEYS = {
+    compass = { x = 'PosX', y = 'PosY', s = 'Scale' },
+    overg   = { x = 'OverGPosX', y = 'OverGPosY', s = 'OverGScale' },
+}
+local OVERG_HELP = 'OVER-G WARNING PLACEMENT   T/F/G/H: move   + / -: size   R: reset   F7: save'
 
 local function applyPlacement()
     if valid(ui.boxSlot) then
@@ -1312,11 +1508,29 @@ local function applyPlacement()
     if valid(ui.box) then
         pcall(function() ui.box:SetRenderScale({ X = cfg.Scale, Y = cfg.Scale }) end)
     end
+    if valid(ui.overgSlot) then
+        pcall(function() ui.overgSlot:SetPosition({ X = cfg.OverGPosX, Y = cfg.OverGPosY }) end)
+    end
+    if valid(ui.overg) then
+        pcall(function() ui.overg:SetRenderScale({ X = cfg.OverGScale, Y = cfg.OverGScale }) end)
+    end
+
+    -- The help line sits under whatever is being placed.
+    local onOverG = placing and placeTarget == 'overg'
+    local help = onOverG and OVERG_HELP
+        or (valid(ui.overg) and PLACEMENT_HELP:gsub('F7: save', 'F7: next (over-G warning)') or PLACEMENT_HELP)
+    if valid(ui.hint) and help ~= ui.hintText then
+        ui.hintText = help
+        pcall(function() ui.hint:SetText(FText(help)) end)
+    end
     if valid(ui.hintSlot) then
-        pcall(function() ui.hintSlot:SetPosition({ X = cfg.PosX, Y = cfg.PosY + HEIGHT * cfg.Scale + 6 }) end)
+        local x, y = cfg.PosX, cfg.PosY + HEIGHT * cfg.Scale + 6
+        if onOverG then x, y = cfg.OverGPosX, cfg.OverGPosY + cfg.OverGSize * 0.9 * cfg.OverGScale + 10 end
+        pcall(function() ui.hintSlot:SetPosition({ X = x, Y = y }) end)
     end
     if valid(ui.hint) then
-        pcall(function() ui.hint:SetVisibility(placing and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
+        local on = placing and (onOverG or not ui.shown or ui.shown.compass ~= false)
+        pcall(function() ui.hint:SetVisibility(on and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
     end
 end
 
@@ -1352,9 +1566,10 @@ local function updateHeldKeys()
     heldFrames = heldFrames + 1
     local dt = cfg.UpdateMs / 1000
     local speed = cfg.MoveSpeed * (heldFrames * dt > 0.6 and 3 or 1)
-    cfg.PosX = cfg.PosX + dx * speed * dt
-    cfg.PosY = cfg.PosY + dy * speed * dt
-    if ds ~= 0 then cfg.Scale = clampScale(cfg.Scale + ds * 0.6 * dt) end
+    local k = PLACE_KEYS[placeTarget]
+    cfg[k.x] = cfg[k.x] + dx * speed * dt
+    cfg[k.y] = cfg[k.y] + dy * speed * dt
+    if ds ~= 0 then cfg[k.s] = clampScale(cfg[k.s] + ds * 0.6 * dt) end
     applyPlacement()
 end
 
@@ -1370,19 +1585,26 @@ end
 
 local function togglePlacement()
     if not valid(ui.box) then log('F7: start a mission first, the compass is not on screen yet'); return end
-    placing = not placing
-    if placing and not live.compass then   -- can't place it while it's hidden: bring it back
-        live.compass, ui.lastHeading = true, nil
-        if not settingsConnected() then cfg.ShowCompass = 1 end
-        ui.visible = nil   -- re-applied on the next tick, for the current view
+    if not placing then
+        placing, placeTarget = true, 'compass'
+        if not live.compass then   -- can't place it while it's hidden: bring it back
+            live.compass, ui.lastHeading = true, nil
+            if not settingsConnected() then cfg.ShowCompass = 1 end
+        end
+    elseif placeTarget == 'compass' and valid(ui.overg) then
+        placeTarget = 'overg'      -- shown as a preview even in a view where it's switched off
+    else
+        placing, placeTarget = false, 'compass'
+        saveSettings()
     end
-    if not placing then saveSettings() end
+    ui.visible = nil   -- re-applied on the next tick, for the current view
     applyPlacement()
 end
 
 local function resetPlacement()
     if not placing then return end
-    cfg.PosX, cfg.PosY, cfg.Scale = DEFAULT_PLACEMENT.PosX, DEFAULT_PLACEMENT.PosY, DEFAULT_PLACEMENT.Scale
+    local k = PLACE_KEYS[placeTarget]
+    cfg[k.x], cfg[k.y], cfg[k.s] = DEFAULTS[k.x], DEFAULTS[k.y], DEFAULTS[k.s]
     applyPlacement()
 end
 
@@ -1390,8 +1612,9 @@ end
 local function stepMove(dx, dy)
     return onKey(function()
         if not placing or heldInputWorks then return end
-        cfg.PosX = cfg.PosX + dx * cfg.MoveStep
-        cfg.PosY = cfg.PosY + dy * cfg.MoveStep
+        local k = PLACE_KEYS[placeTarget]
+        cfg[k.x] = cfg[k.x] + dx * cfg.MoveStep
+        cfg[k.y] = cfg[k.y] + dy * cfg.MoveStep
         applyPlacement()
     end)
 end
@@ -1399,7 +1622,8 @@ end
 local function stepResize(d)
     return onKey(function()
         if not placing or heldInputWorks then return end
-        cfg.Scale = clampScale(math.floor((cfg.Scale + d) * 20 + 0.5) / 20)
+        local k = PLACE_KEYS[placeTarget]
+        cfg[k.s] = clampScale(math.floor((cfg[k.s] + d) * 20 + 0.5) / 20)
         applyPlacement()
     end)
 end
@@ -1421,7 +1645,8 @@ end
 local function toggleCompass()
     live.compass = not live.compass
     if not live.compass and placing then
-        placing = false
+        placing, placeTarget = false, 'compass'
+        saveSettings()
         applyPlacement()   -- hides the help line
     end
     ui.visible = nil   -- re-applied on the next tick, for the current view
@@ -1479,7 +1704,8 @@ local function setPartVisible(key, on)
     if key == 'compass' then
         setTapeVisible(on)
         if valid(ui.hint) then
-            pcall(function() ui.hint:SetVisibility((on and placing) and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
+            local hint = placing and (on or placeTarget == 'overg')
+            pcall(function() ui.hint:SetVisibility(hint and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
         end
     elseif key == 'ladder' then
         setLadderVisible(on)
@@ -1505,14 +1731,15 @@ local function showCompass(mode)
         local on = shownInView(item, mode)
         if item.key == 'compass' then on = on and live.compass end
         if item.key == 'ladder' then on = on and live.ladder end
+        if item.key == 'overg' and placing and placeTarget == 'overg' then on = true end   -- preview
         shown[item.key] = on
         parts[#parts + 1] = on and '1' or '0'
     end
-    local key = table.concat(parts) .. (placing and 'p' or '')
+    local key = table.concat(parts) .. (placing and ('p' .. placeTarget) or '')
     if ui.visible == key then return end
     for _, item in ipairs(VIEW_ITEMS) do setPartVisible(item.key, shown[item.key]) end
     layoutStacks(shown)
-    if not shown.gmeter then resetGMeter() end
+    if not shown.gmeter and not shown.overg then resetGMeter() end
     if shown.compass and not (ui.shown and ui.shown.compass) then ui.lastHeading = nil end
     if shown.ladder and not (ui.shown and ui.shown.ladder) then ui.ladderPitch, ui.ladderRoll = nil, nil end
     ui.visible, ui.shown = key, shown
@@ -1521,7 +1748,7 @@ end
 -- Takes every widget this mod added out of the HUD, so the next tick builds them again with the
 -- current settings (used after a change in the Mod Settings menu).
 local function removeHud()
-    for _, key in ipairs({ 'box', 'hint', 'ladder', 'waterline', 'mach', 'aoa', 'gmeter', 'throttle', 'vsi', 'cue', 'flare' }) do
+    for _, key in ipairs({ 'box', 'hint', 'ladder', 'waterline', 'mach', 'aoa', 'gmeter', 'overg', 'throttle', 'vsi', 'cue', 'flare' }) do
         local w = ui[key]
         if valid(w) then pcall(function() w:RemoveFromParent() end) end
         ui[key] = nil
@@ -1534,7 +1761,7 @@ end
 -- views, so they stay lined up with SPEED / ALT. The sway panel's resting translation is the one
 -- it has in third-person (the screen centre, 1920 x 1080 HUD units at 16:9), where it never moves.
 -- The pitch ladder is left out: it's tied to the real horizon, not to the HUD.
-local SWAY_WIDGETS = { 'mach', 'aoa', 'gmeter', 'throttle', 'vsi', 'cue', 'flare', 'box', 'hint' }
+local SWAY_WIDGETS = { 'mach', 'aoa', 'gmeter', 'overg', 'throttle', 'vsi', 'cue', 'flare', 'box', 'hint' }
 local function followHudSway(mode)
     local dx, dy = 0, 0
     local prefix = VIEW_PREFIX[mode]
@@ -1567,7 +1794,7 @@ local function tick()
 
     local pawn, isPlane = getPlayerPlane()
     if not (pawn and isPlane) then
-        if placing then placing = false; saveSettings() end   -- mission ended mid-placement
+        if placing then placing, placeTarget = false, 'compass'; saveSettings() end   -- mission ended mid-placement
         hideCompass()
         return
     end
@@ -1589,7 +1816,9 @@ local function tick()
 
     if ui.mach and shown.mach then updateMach(pawn) end
     if ui.aoa and shown.aoa then updateAoA(pawn) end
-    if ui.gmeter and shown.gmeter then updateGMeter(pawn) end
+    if (ui.gmeter and shown.gmeter) or (ui.overg and shown.overg) then computeG(pawn) end
+    if ui.gmeter and shown.gmeter then updateGMeter() end
+    if ui.overg and shown.overg then updateOverG(gstate.t or os.clock()) end
     if ui.throttle then updateThrottle(pawn) end   -- always, so its timing carries across views
     if ui.vsi and shown.vsi then updateVSI(pawn) end
     if ui.cue and shown.cue then updateWeaponCue(pawn) end
@@ -1641,10 +1870,42 @@ local MENU_FIELDS = {
       toCfg = function(v) return v == 'alpha' and 1 or 0 end,
       fromCfg = function(n) return n == 1 and 'alpha' or 'aoa' end },
     { id = 'gmeter', key = 'ShowGMeter', section = 'flight', type = 'boolean', label = 'G meter',
-      description = 'Approximate: scaled for the arcade flight model and capped at 9 G. Not meant to be realistic or accurate, and not the game\'s raw G.' },
-    { id = 'gmeter_scale', key = 'GMeterScale', section = 'flight', type = 'number', label = 'G meter scale',
+      description = 'Approximate: scaled for the arcade flight model, never past the ceiling set in G METER AND OVER-G. Not meant to be realistic or accurate, and not the game\'s raw G.' },
+    { id = 'gmeter_scale', key = 'GMeterScale', section = 'gforce', type = 'number', label = 'G meter scale',
       description = 'How much of the game\'s turning G is shown. Higher reads more G in the same turn.',
-      min = 0.05, max = 1, step = 0.05, control = 'slider' },
+      min = 0.05, max = 1, step = 0.01, control = 'slider' },
+    { id = 'gmeter_knee', key = 'GMeterKnee', section = 'gforce', type = 'number', label = 'G meter exact up to',
+      description = 'Up to this G the reading follows the scale exactly; above it, it bends smoothly toward the ceiling.',
+      min = 3, max = 15, step = 0.1, control = 'slider' },
+    { id = 'gmeter_max', key = 'GMeterMax', section = 'gforce', type = 'number', label = 'G meter ceiling',
+      description = 'The G meter never reads more than this. Keep it above "exact up to".',
+      min = 5, max = 20, step = 0.1, control = 'slider' },
+    { id = 'gmeter_smoothing', key = 'GMeterSmoothing', section = 'gforce', type = 'number', label = 'G meter smoothing (seconds)',
+      description = 'Higher reads calmer but follows changes later. 0 = raw.',
+      min = 0, max = 1, step = 0.05, control = 'slider' },
+    { id = 'overg', key = 'ShowOverG', section = 'gforce', type = 'boolean', label = 'Over-G warning',
+      description = 'OVERLOAD under the crosshair when the (approximate) G meter stays at the threshold below.' },
+    { id = 'overg_style', key = 'OverGStyle', section = 'gforce', type = 'enum', label = 'Over-G warning style',
+      description = 'Steady, flashing, or two stages: steady OVERLOAD first, then flashing (or HIGH OVERLOAD, flashing) from the second stage.',
+      choices = { { value = 'steady', label = 'Steady' }, { value = 'flashing', label = 'Flashing' },
+                  { value = 'two_stage', label = 'Steady, then flashing' },
+                  { value = 'two_stage_high', label = 'Steady, then HIGH OVERLOAD' } },
+      toCfg = function(v) return ({ steady = 0, flashing = 1, two_stage = 2, two_stage_high = 3 })[v] or 3 end,
+      fromCfg = function(n) return ({ [0] = 'steady', [1] = 'flashing', [2] = 'two_stage' })[n] or 'two_stage_high' end },
+    { id = 'overg_threshold', key = 'OverGThreshold', section = 'gforce', type = 'number', label = 'Over-G warning from (G)',
+      description = 'The G at which OVERLOAD appears. Must be below the G meter ceiling to ever show.',
+      min = 3, max = 19.5, step = 0.1, control = 'slider' },
+    { id = 'overg_hold', key = 'OverGHoldSeconds', section = 'gforce', type = 'number', label = 'Over-G warning after (seconds)',
+      description = 'How long the G has to stay at or above it first, so quick spikes don\'t set it off. 0 = straight away.',
+      min = 0, max = 5, step = 0.1, control = 'slider' },
+    { id = 'overg_severe', key = 'OverGSevere', section = 'gforce', type = 'number', label = 'Second stage from (G)',
+      description = 'Two-stage styles: the G at which the warning starts flashing / turns into HIGH OVERLOAD.',
+      min = 3, max = 19.5, step = 0.1, control = 'slider' },
+    { id = 'overg_severe_hold', key = 'OverGSevereHoldSeconds', section = 'gforce', type = 'number', label = 'Second stage after (seconds)',
+      description = 'How long the G has to stay at or above the second stage first. 0 = straight away.',
+      min = 0, max = 5, step = 0.1, control = 'slider' },
+    { id = 'overg_flash_rate', key = 'OverGFlashRate', section = 'gforce', type = 'number', label = 'Over-G flashes per second',
+      min = 0.5, max = 8, step = 0.1, control = 'slider' },
     { id = 'vsi', key = 'ShowVSI', section = 'flight', type = 'boolean', label = 'Vertical speed',
       description = 'Above ALT: how fast you are climbing (+) or sinking (-).' },
     { id = 'vsi_units', key = 'VSIUnits', section = 'flight', type = 'enum', label = 'Vertical speed units',
@@ -1654,16 +1915,16 @@ local MENU_FIELDS = {
     { id = 'afterburner', key = 'ShowThrottle', section = 'flight', type = 'boolean', label = 'Afterburner (A/B)',
       description = 'Boxed A/B above SPEED while the afterburner is lit.' },
     { id = 'flight_size', key = 'GMeterSize', section = 'flight', type = 'integer', label = 'Flight data text size',
-      min = 20, max = 60, step = 2 },
+      min = 20, max = 60, step = 1 },
 
     { id = 'weapon_cue', key = 'ShowWeaponCue', section = 'weapons', type = 'boolean', label = 'Weapon status',
       description = 'Under ALT: the selected weapon, RDY / RLD with the reload time, or OUT.' },
     { id = 'flare_cue', key = 'ShowFlareCue', section = 'weapons', type = 'boolean', label = 'Flare status',
       description = 'Under the weapon status: FLR RDY / RLD with the reload time, or OUT.' },
     { id = 'weapon_size', key = 'WeaponCueSize', section = 'weapons', type = 'integer', label = 'Weapon text size',
-      min = 20, max = 60, step = 2 },
-    { id = 'flash_seconds', key = 'FlashSeconds', section = 'weapons', type = 'integer', label = 'OUT warning flash (seconds)',
-      description = 'How long OUT flashes when you run out. 0 = no flashing.', min = 0, max = 10, step = 1 },
+      min = 20, max = 60, step = 1 },
+    { id = 'flash_seconds', key = 'FlashSeconds', section = 'weapons', type = 'number', label = 'OUT warning flash (seconds)',
+      description = 'How long OUT flashes when you run out. 0 = no flashing.', min = 0, max = 10, step = 0.1, control = 'slider' },
 
 }
 
@@ -1735,6 +1996,7 @@ local function attachSettings()
     local sections = features.sections and {
         { id = 'navigation', label = 'COMPASS AND PITCH LADDER' },
         { id = 'flight', label = 'FLIGHT DATA' },
+        { id = 'gforce', label = 'G METER AND OVER-G' },
         { id = 'weapons', label = 'WEAPONS' },
         { id = 'cockpit', label = 'COCKPIT VIEW' },
         { id = 'first_person', label = 'FIRST-PERSON VIEW' },
@@ -1781,4 +2043,4 @@ do
     if not ok then log('Mod Settings integration failed: ' .. tostring(err)) end
 end
 
-log(string.format('Ready v1.2.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))
+log(string.format('Ready v1.3.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))
