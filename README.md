@@ -69,6 +69,17 @@ mod off.
 
 The mod's folder is still called `AC8Compass` from its first version, so updates replace it cleanly.
 
+### Official downloads
+
+The only official downloads are on [Nexus Mods](https://www.nexusmods.com/acecombat8wingsoftheve/mods/434)
+and in this repository's
+[Releases](https://github.com/09ball/ac8-flight-hud-additions/releases). Any other copy isn't from
+me. Each release lists the zip's SHA-256 checksum.
+
+The mod contains only text files: `LICENSE`, `README.md`, and in `ue4ss\Mods\AC8Compass\` the
+files `config.ini`, `enabled.txt` and `Scripts\main.lua`. A copy with an `.exe`, `.dll` or other
+extra files isn't genuine.
+
 ### Updating
 
 Install the new version the same way (with the launcher, or by copying over the old one). An
