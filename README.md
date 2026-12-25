@@ -2,7 +2,7 @@
 
 Formerly **Third-Person Flight HUD** and **Third-Person HUD Compass**.
 
-![Rolling into a dive through a cloud: the dashed rungs keep showing which way is down](media/flight_hud.gif)
+![A hard pull: HIGH OVERLOAD flashes while the G meter reads over 11, then steady OVERLOAD as it eases](media/overg.gif)
 
 The third-person view in ACE COMBAT 8 has no compass (directions are only on the mini map), no
 pitch ladder and very little flight data. This mod adds them to the game's HUD, in its own font
@@ -30,13 +30,14 @@ cockpit and first-person views too.
   highly recommended). Lines that are switched off leave no gap: the rest move up.
 - **Your settings survive updates** (from 1.3.0 on): see [Updating](#updating).
 
-![Level flight: the compass above the crosshair, the pitch ladder around it](media/screenshot_flight.png)
+![Third-person view: the compass above the crosshair, the pitch ladder around it, A/B lit, Mach, α and G next to SPEED, VS and weapon status next to ALT](media/screenshot_thirdperson.jpg)
 
-| Inside a cloud | Banked hard |
+| First-person view | Cockpit view |
 |---|---|
-| ![Diving inside a cloud, the dashed rungs showing the nose is below the horizon](media/screenshot_cloud.png) | ![A steep bank, with the ladder tilted to match the horizon](media/screenshot_bank.png) |
+| ![First-person view with every part switched on for that view](media/screenshot_firstperson.jpg) | ![Cockpit view with every part switched on for that view](media/screenshot_cockpit.jpg) |
 
-![A hard pull: HIGH OVERLOAD flashes while the G meter reads over 11, then steady OVERLOAD as it eases](media/overg.gif)
+The cockpit and first-person views show nothing from the mod by default. These two have every part
+switched on for that view (see [Camera views](#camera-views)).
 
 ## Requirements
 
