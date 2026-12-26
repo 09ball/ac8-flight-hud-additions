@@ -1,241 +1,258 @@
 # Flight HUD Additions for ACE COMBAT 8
 
+[![Latest release](https://img.shields.io/github/v/release/09ball/ac8-flight-hud-additions?label=release)](https://github.com/09ball/ac8-flight-hud-additions/releases/latest)
+[![GitHub downloads](https://img.shields.io/github/downloads/09ball/ac8-flight-hud-additions/total?label=GitHub%20downloads)](https://github.com/09ball/ac8-flight-hud-additions/releases)
+[![Nexus Mods](https://img.shields.io/badge/Nexus%20Mods-download-d98f40)](https://www.nexusmods.com/acecombat8wingsoftheve/mods/434)
+[![License: MIT](https://img.shields.io/github/license/09ball/ac8-flight-hud-additions)](LICENSE)
+[![UE4SS](https://img.shields.io/badge/UE4SS-v3.0.1-blue)](https://github.com/UE4SS-RE/RE-UE4SS)
+![Game: ACE COMBAT 8, PC (Steam)](https://img.shields.io/badge/ACE%20COMBAT%208-PC%20%28Steam%29-555)
+
+## About this mod
+
+The third-person view in ACE COMBAT 8 has no heading tape, no pitch ladder and very little
+flight data. This mod adds them to the game's own HUD, in the same font and colour.
+
+All parts show in the third-person view. You can also turn on each part for the cockpit view and
+the first-person view. You can turn every part on or off.
+
 Formerly **Third-Person Flight HUD** and **Third-Person HUD Compass**.
+
+> [!NOTE]
+> This mod is for the single-player campaign. Use mods in online modes at your own risk.
+
+## Features
+
+| Feature | What it shows | Key |
+|---|---|---|
+| **Heading tape** | Your heading on a sliding tape above the crosshair, with the heading number below it. | F9 |
+| **Pitch ladder** | A horizon line and a pitch line every 10°. It rolls with your bank. Lines below the horizon are dashed, so you can find the ground in cloud or when inverted. The "W" waterline symbol shows where the nose points. | F8 |
+| **Mach number (M)** | Next to SPEED. | |
+| **Angle of attack (α)** | Next to SPEED. | |
+| **G load (G)** | Next to SPEED. Approximate, see [About the G meter](#about-the-g-meter). | |
+| **Afterburner (A/B)** | A boxed light above SPEED while the afterburner is on. | |
+| **Vertical speed (VS)** | Above ALT. Rate of climb or descent, in m/s or ft/min. | |
+| **Over-G warning** | Below the crosshair: `OVERLOAD 9G` during a hard pull, then a flashing `HIGH OVERLOAD 11G` if you pull harder. | F7 to move |
+| **Weapon and flare status** | Below ALT, from the game's weapon panel: `MSL RDY 2/2`, `QAAM RLD 4.1`, `FLR RDY 1/2 12.4`, `LACM OUT`. OUT flashes when you fire the last one. | |
+| **All weapons at once** (optional) | MSL and each special weapon on its own line, with `>` on the selected weapon. Each line shows its count and reload timer from the start of the mission. | |
+| **Custom weapon names** (optional) | Your own names for the weapon lines, for example `9M` for QAAM. | |
+
+Also:
+
+- **In-game settings menu** with [Simple Mod Settings](#in-game-settings) (optional, highly
+  recommended).
+- **No gaps:** when you turn off a line, the other lines move up.
+- **Your settings stay after an update** (from 1.3.0). See [Updating](#updating).
+
+## Screenshots
 
 ![A hard pull: HIGH OVERLOAD flashes while the G meter reads over 11, then steady OVERLOAD as it eases](media/overg.gif)
 
-The third-person view in ACE COMBAT 8 has no compass (directions are only on the mini map), no
-pitch ladder and very little flight data. This mod adds them to the game's HUD, in its own font
-and colour. Everything shows in the third-person view, and each part can be turned on for the
-cockpit and first-person views too.
-
-- **Compass:** a sliding heading tape just above the crosshair, so you can read your heading at a
-  glance, the same way you read speed and altitude. Press **F9** to show or hide it.
-- **Pitch ladder:** a horizon line and a rung every 10°, tilting with your bank, with a fixed "W"
-  marking where your nose points. Rungs below the horizon are dashed, so even inside a cloud or
-  upside down you can tell where the ground is. Press **F8** to show or hide it.
-- **Flight data** next to SPEED and ALT:
-  - **M:** Mach number, from your speed and the speed of sound at your altitude.
-  - **α:** angle of attack, the angle between your nose and the direction you're actually flying.
-  - **G:** G meter, approximate (see [the note below](#about-the-g-meter)).
-  - **A/B:** a boxed light above SPEED while the afterburner is lit.
-  - **VS:** vertical speed above ALT, in m/s or ft/min.
-- **Over-G warning** under the crosshair: `OVERLOAD 9G` once you hold a hard pull, then a
-  flashing `HIGH OVERLOAD 11G` if you pull even harder. Thresholds, hold times and style are
-  adjustable, and F7 moves it.
-- **Weapon and flare status** under ALT, read from the game's weapon panel: `MSL RDY 2/2`,
-  `QAAM RLD 4.1`, `FLR RDY 1/2 12.4`, `LACM OUT`. OUT flashes when you use the last one.
-  Optionally all weapons at once (`> MSL RDY 2/2`, `QAAM RDY 2/2`, `4AAM RLD 8.5`), each with its
-  real name, count and reload timer from the start of the mission, and your own weapon names
-  (see [Custom weapon names](#custom-weapon-names)).
-- **Everything can be switched on or off**, in `config.ini` or in-game with the
-  [Simple Mod Settings](#in-game-settings-menu-optional-highly-recommended) menu (optional, but
-  highly recommended). Lines that are switched off leave no gap: the rest move up.
-- **Your settings survive updates** (from 1.3.0 on): see [Updating](#updating).
-
-![Third-person view: the compass above the crosshair, the pitch ladder around it, A/B lit, Mach, α and G next to SPEED, VS and weapon status next to ALT](media/screenshot_thirdperson.jpg)
+![Third-person view: the heading tape above the crosshair, the pitch ladder around it, A/B on, Mach, α and G next to SPEED, VS and weapon status next to ALT](media/screenshot_thirdperson.jpg)
 
 | First-person view | Cockpit view |
 |---|---|
-| ![First-person view with every part switched on for that view](media/screenshot_firstperson.jpg) | ![Cockpit view with every part switched on for that view](media/screenshot_cockpit.jpg) |
+| ![First-person view with every part turned on for that view](media/screenshot_firstperson.jpg) | ![Cockpit view with every part turned on for that view](media/screenshot_cockpit.jpg) |
 
-The cockpit and first-person views show nothing from the mod by default. These two have every part
-switched on for that view (see [Camera views](#camera-views)).
+By default, the cockpit view and the first-person view show nothing from this mod. In these two
+screenshots, every part is turned on for that view (see [Camera views](#camera-views)).
 
 ## Requirements
 
-- ACE COMBAT 8 (PC, Steam). Tested on game version 1.1.2.0, Steam build 26581806. Later game
-  updates may change the HUD and break the mod.
-- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) installed for ACE COMBAT 8. Tested with UE4SS v3.0.1.
-- Optional, but highly recommended: **[Simple Mod Settings](https://www.nexusmods.com/acecombat8wingsoftheve/mods/165)** (AC8ModSettings) from Nexus Mods, for
-  the in-game settings menu: the main settings in one place, applied straight away, without
-  restarting or editing files.
-  Tested with version 0.11.0. Without it, everything still works from `config.ini`.
+| | Version tested |
+|---|---|
+| ACE COMBAT 8, PC (Steam) | 1.1.2.0, Steam build 26581806 |
+| [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) for ACE COMBAT 8 | v3.0.1 |
+| Optional: [Simple Mod Settings](https://www.nexusmods.com/acecombat8wingsoftheve/mods/165) (AC8ModSettings) | 0.11.0 |
+
+Game updates can change the HUD and stop the mod from working.
+
+Simple Mod Settings gives you an in-game menu for the main settings. Changes apply immediately.
+Without it, all settings are in `config.ini`.
 
 ## Installation
 
 ### With ACE8 Mod Launcher
 
-Drag the downloaded zip onto the [ACE8 Mod Launcher](https://www.nexusmods.com/acecombat8wingsoftheve/mods/64) window, then play Modded. Updating works the same
-way: drag the newer zip onto the launcher.
+1. Drag the zip onto the [ACE8 Mod Launcher](https://www.nexusmods.com/acecombat8wingsoftheve/mods/64) window.
+2. Click **Play Modded**.
 
 ### Manually
 
-1. Install UE4SS for ACE COMBAT 8 if you haven't already.
-2. Copy the `ue4ss` folder from this download into
-   `ACE COMBAT 8\Game\Binaries\Win64\` and allow it to merge.
-   The mod should end up in `Game\Binaries\Win64\ue4ss\Mods\AC8Compass\`.
-3. Start the game and fly a mission. The compass appears just above the crosshair, with the pitch
-   ladder around it and the flight data next to SPEED and ALT.
+1. Install UE4SS for ACE COMBAT 8.
+2. Copy the `ue4ss` folder from the zip into `ACE COMBAT 8\Game\Binaries\Win64\`. Let it merge
+   with the existing folder.
+3. Make sure that this folder exists: `Game\Binaries\Win64\ue4ss\Mods\AC8Compass\`.
+4. Start the game and start a mission. The heading tape shows above the crosshair.
 
-To uninstall, delete the `AC8Compass` folder, or delete `enabled.txt` inside it to turn the
-mod off.
+### Uninstall
 
-The mod's folder is still called `AC8Compass` from its first version, so updates replace it cleanly.
+Delete the `ue4ss\Mods\AC8Compass` folder. To turn the mod off but keep it, delete
+`enabled.txt` in that folder.
+
+The folder name `AC8Compass` comes from the first version. It stays the same, so updates replace
+the old files correctly.
 
 ### Official downloads
 
-The only official downloads are on [Nexus Mods](https://www.nexusmods.com/acecombat8wingsoftheve/mods/434)
-and in this repository's
-[Releases](https://github.com/09ball/ac8-flight-hud-additions/releases). Any other copy isn't from
-me. Each release lists the zip's SHA-256 checksum.
+> [!WARNING]
+> The only official downloads are on
+> [Nexus Mods](https://www.nexusmods.com/acecombat8wingsoftheve/mods/434) and in the
+> [GitHub releases](https://github.com/09ball/ac8-flight-hud-additions/releases). Any other copy
+> is not from me, so please be careful and only download from trustworthy sources. Each release
+> lists the SHA-256 checksum of its zip.
+>
+> The zip contains only text files: `LICENSE`, `README.txt`, and in `ue4ss\Mods\AC8Compass\` the
+> files `config.ini`, `enabled.txt` and `Scripts\main.lua`. If a copy has an `.exe`, a `.dll` or
+> other files, it is not genuine.
 
-The mod contains only text files: `LICENSE`, `README.md`, and in `ue4ss\Mods\AC8Compass\` the
-files `config.ini`, `enabled.txt` and `Scripts\main.lua`. A copy with an `.exe`, `.dll` or other
-extra files isn't genuine.
+## Controls
 
-### Updating
-
-Install the new version the same way (with the launcher, or by copying over the old one). An
-update brings a fresh `config.ini`, but from 1.3.0 on the mod keeps your settings anyway: every
-value you change in `config.ini` (by hand, or with F7 / F8 / F9) is also saved in
-
-`%LOCALAPPDATA%\BANDAI NAMCO Entertainment\ACE COMBAT 8\Saved\Config\FlightHUDAdditions.ini`
-
-which updates never touch. When the mod finds a fresh `config.ini`, it writes your values back
-into it and logs `restored N of your settings from the backup`. The `SettingsStamp` line at the
-end of `config.ini` ties the two files together; leave it alone. To go back to the defaults,
-delete that file and the `SettingsStamp` line. Choices made in the Simple Mod Settings menu are
-kept by the menu itself.
-
-**Updating from 1.2.0 or earlier:** those versions didn't keep a backup yet, so this one update
-still brings the default `config.ini`. If you changed it, copy your old lines across or set them
-again (F7 for the compass position). From then on, updates keep them.
-
-## Keys
-
-All keys work while doing a mission.
-
-### Showing and hiding
+All keys work during a mission.
 
 | Key | Action |
 |---|---|
-| **F8** | Show / hide the pitch ladder |
-| **F9** | Show / hide the compass |
+| **F9** | Show or hide the heading tape |
+| **F8** | Show or hide the pitch ladder |
+| **F7** | Placement mode. 1st press: move the heading tape. 2nd press: move the over-G warning (it shows as a preview). 3rd press: save both. |
+| **Hold T / G** | Placement mode: move up / down |
+| **Hold F / H** | Placement mode: move left / right |
+| **Hold + / -** | Placement mode: bigger / smaller |
+| **R** | Placement mode: reset the part to its default position and size |
 
-Without Simple Mod Settings, F8 and F9 save the choice to `config.ini`. With it, the menu keeps
-the saved choice and F8 / F9 only switch for the current session.
+- T, F, G, H, + / - and R do nothing outside placement mode.
+- If the heading tape is hidden, F7 shows it again.
+- If the over-G warning is off, F7 saves after the heading tape.
+- The pitch ladder always stays on the crosshair. The flight data always stays next to SPEED and
+  ALT.
+- Without Simple Mod Settings, F8 and F9 save your choice in `config.ini`. With Simple Mod
+  Settings, the menu keeps your choice, and F8 and F9 change it only until you quit the game.
 
-### Moving and resizing the compass and the over-G warning
+![Placement mode, with the help line below the heading tape](media/screenshot_placement.png)
 
-F7 moves the **compass**, and with a second press the **over-G warning**. The pitch ladder always
-stays centred on the crosshair, and the flight data stays next to SPEED and ALT.
+## In-game settings
 
-| Key | Action |
-|---|---|
-| **F7** | 1st press: place the compass. 2nd press: place the over-G warning (shown as a preview). 3rd press: save both to `config.ini` |
-| **Hold T / G** | Move up / down |
-| **Hold F / H** | Move left / right |
-| **Hold + / -** | Bigger / smaller |
-| **R** | Back to the default spot and size (for the one being placed) |
-
-T/F/G/H, + / - and R only do something while placement mode is on. If the compass is hidden, F7
-brings it back. If the over-G warning is switched off, F7 saves after the compass.
-
-![Placement mode, with the help line under the compass](media/screenshot_placement.png)
-
-## In-game settings menu (optional, highly recommended)
-
-If **[Simple Mod Settings](https://www.nexusmods.com/acecombat8wingsoftheve/mods/165)** is installed, the mod shows up under **Mod Settings** in the main
-menu and the pause menu, in six sections:
+With [Simple Mod Settings](https://www.nexusmods.com/acecombat8wingsoftheve/mods/165) installed,
+the mod is in **Mod Settings**, in the main menu and in the pause menu. Changes apply
+immediately, also during a mission.
 
 | Section | Settings |
 |---|---|
-| Compass and pitch ladder | Compass, pitch ladder, "W" marker, ladder opacity |
-| Flight data | Mach, angle of attack (and α or "AOA" label), G meter, vertical speed and its units, A/B, text size |
-| G meter and over-G | G meter scale, "exact up to", ceiling and smoothing; over-G warning on / off, style, both thresholds and hold times, flash speed |
-| Weapons | Weapon status, show all weapons, count on unselected weapons, hide empty weapons, count while reloading, custom weapon names, flare status, text size, how long OUT flashes |
-| Cockpit view | Each part on or off in the cockpit view, and whether it sways with the HUD |
+| Compass and pitch ladder | Heading tape, pitch ladder, "W" waterline symbol, ladder opacity |
+| Flight data | Mach, angle of attack (label α or AOA), G load, vertical speed and its unit, A/B, text size |
+| G meter and over-G | G meter scale, exact range, ceiling and smoothing. Over-G warning on or off, style, both thresholds and hold times, flash speed |
+| Weapons | Weapon status, all weapons at once, count on unselected weapons, hide empty weapons, count during reload, custom weapon names, flare status, text size, OUT flash time |
+| Cockpit view | Each part on or off in the cockpit view, and HUD sway |
 | First-person view | The same for the first-person (HUD only) view |
 
-Numbers move in steps of 0.1 or finer (the G meter scale in 0.01), text sizes in steps of 1.
-Changes apply straight away, also from the pause menu mid-mission. The menu saves its own
-choices (in its `Overrides` folder), and they take priority over the same lines in `config.ini`.
-Positions and F7 placement stay in `config.ini`.
+- Numbers change in steps of 0.1 or less (G meter scale: 0.01). Text sizes change in steps of 1.
+- The menu saves its own choices (in its `Overrides` folder). They have priority over the same
+  lines in `config.ini`.
+- Positions and sizes from F7 stay in `config.ini`.
+- Simple Mod Settings is a separate mod by another author. It is not in this download.
 
-Simple Mod Settings is a separate mod by another author. It's not included in this download.
+### Settings in `config.ini`
 
-## Camera views
+All settings are also in `ue4ss\Mods\AC8Compass\config.ini`. Each line has an explanation in the
+file. Restart the game after you edit the file.
 
-The third-person view shows everything you have switched on. The cockpit and first-person views
-have a HUD of their own, so by default nothing from this mod shows there. Each view has its own
-switch for every part, so you can, for example, show Mach and the weapon status in the cockpit
-but not the compass. A part also has to be switched on itself (`ShowMach` and so on) to show
-anywhere. In each view, the lines that show still stack without gaps.
-
-| Cockpit view | First-person view | Default | Part |
-|---|---|---|---|
-| `CockpitCompass` | `FirstPersonCompass` | 0 | Compass |
-| `CockpitLadder` | `FirstPersonLadder` | 0 | Pitch ladder and "W" |
-| `CockpitMach` | `FirstPersonMach` | 0 | Mach number |
-| `CockpitAoA` | `FirstPersonAoA` | 0 | Angle of attack |
-| `CockpitGMeter` | `FirstPersonGMeter` | 0 | G meter |
-| `CockpitOverG` | `FirstPersonOverG` | 0 | Over-G warning |
-| `CockpitVSI` | `FirstPersonVSI` | 0 | Vertical speed |
-| `CockpitAB` | `FirstPersonAB` | 0 | A/B |
-| `CockpitWeapons` | `FirstPersonWeapons` | 0 | Weapon status |
-| `CockpitFlares` | `FirstPersonFlares` | 0 | Flare status |
-| `CockpitSway` | `FirstPersonSway` | 1 | In those views the game sways its HUD with the camera. 1 = this mod's parts sway with SPEED / ALT, 0 = they stay still. The pitch ladder follows the real horizon, so it never sways. |
-
-## Settings (`config.ini`)
-
-Restart the game after editing `config.ini` by hand. Each line is explained in the file itself.
-
-### Compass
+<details>
+<summary><b>Heading tape</b></summary>
 
 | Setting | Default | What it does |
 |---|---|---|
-| `NorthOffset` | 90 | Heading calibration. Already matches the mini map. |
-| `Width` | 760 | Tape width in HUD pixels. |
-| `SpanDeg` | 100 | How many degrees are visible across the tape. |
-| `PosX` / `PosY` | 0 / 580 | Position from the screen centre / from the top, in the game's HUD units (not exactly screen pixels). Easiest to set in-game with F7. |
-| `Scale` | 1 | Overall size, 0.5 to 2. |
-| `MoveSpeed` | 150 | Placement speed when holding a key (pixels per second). |
+| `ShowCompass` | 1 | 1 = show the heading tape, 0 = hide. |
+| `ShowHeading` | 1 | 1 = show the heading number below the tape, 0 = hide. |
+| `NorthOffset` | 90 | Heading calibration. It already agrees with the mini map. |
+| `Width` | 760 | Tape width, in HUD pixels. |
+| `SpanDeg` | 100 | Degrees of heading across the tape. |
+| `PosX` / `PosY` | 0 / 580 | Position from the screen centre / from the top, in the game's HUD units (not exactly screen pixels). Use F7 to set it in the game. |
+| `Scale` | 1 | Size, 0.5 to 2. |
+| `MoveSpeed` | 150 | Movement speed in placement mode (pixels per second). |
 | `LabelSize` / `CardinalSize` / `HeadingSize` | 22 / 30 / 28 | Text sizes. |
-| `ShowCompass` | 1 | Show the compass (0 = hide). |
-| `ShowHeading` | 1 | Show the heading number under the tape (0 = hide). |
 
-### Pitch ladder
+</details>
 
-| Setting | Default | What it does |
-|---|---|---|
-| `ShowLadder` | 1 | Show the pitch ladder (0 = hide). |
-| `LadderPxPerDeg` | 12 | Ladder spacing: HUD pixels per degree of pitch. |
-| `LadderGap` / `LadderRung` | 70 / 110 | Gap each side of the crosshair / length of each half-rung. |
-| `LadderHeight` | 420 | Height of the window the ladder shows through. |
-| `LadderOffsetY` | 0 | Moves the ladder up (negative) or down (positive) if it isn't on the crosshair. |
-| `LadderLabelSize` / `LadderOpacity` | 20 / 0.85 | Rung number size / ladder opacity. |
-| `LadderCameraRoll` | 1 | 1 = tilt with the camera (lines up with the screen), 0 = with the aircraft. |
-| `ShowWaterline` / `WaterlineOffsetY` | 1 / 0 | Show the "W" nose marker / move it below (+) or above (-) the crosshair. |
-
-### Flight data and weapons
+<details>
+<summary><b>Pitch ladder</b></summary>
 
 | Setting | Default | What it does |
 |---|---|---|
-| `ShowMach` / `ShowAoA` / `ShowGMeter` | 1 / 1 / 1 | Mach, angle of attack and G under SPEED (0 = hide). |
-| `ShowVSI` / `VSIUnits` | 1 / 0 | Vertical speed above ALT; 0 = m/s, 1 = ft/min. |
+| `ShowLadder` | 1 | 1 = show the pitch ladder, 0 = hide. |
+| `LadderPxPerDeg` | 12 | HUD pixels per degree of pitch. |
+| `LadderGap` / `LadderRung` | 70 / 110 | Gap on each side of the crosshair / length of each half of a pitch line. |
+| `LadderHeight` | 420 | Height of the area where the ladder shows. |
+| `LadderOffsetY` | 0 | Moves the ladder up (negative) or down (positive), if it is not on the crosshair. |
+| `LadderLabelSize` / `LadderOpacity` | 20 / 0.85 | Size of the pitch numbers / ladder opacity. |
+| `LadderCameraRoll` | 1 | 1 = roll with the camera (aligned with the screen), 0 = roll with the aircraft. |
+| `ShowWaterline` / `WaterlineOffsetY` | 1 / 0 | Show the "W" waterline symbol / move it down (+) or up (-) from the crosshair. |
+
+</details>
+
+<details>
+<summary><b>Flight data and weapons</b></summary>
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ShowMach` / `ShowAoA` / `ShowGMeter` | 1 / 1 / 1 | Mach, angle of attack and G load next to SPEED (0 = hide). |
+| `ShowVSI` / `VSIUnits` | 1 / 0 | Vertical speed above ALT. 0 = m/s, 1 = ft/min. |
 | `ShowThrottle` | 1 | The A/B light above SPEED. |
-| `ShowWeaponCue` / `ShowFlareCue` | 1 / 1 | Weapon and flare status under ALT. |
-| `ShowAllWeapons` | 0 | 1 = MSL and each special weapon the aircraft carries on its own line, `>` on the selected one; each keeps counting down its reload while another is selected. 0 = the selected weapon only. |
-| `UnselectedCount` | 1 | With ShowAllWeapons: 1 = every line shows its count, 0 = only the selected weapon's line. |
-| `HideEmptyWeapons` | 0 | With ShowAllWeapons: 1 = an empty weapon's line disappears once it isn't selected (after its OUT warning). |
-| `ReloadCount` | 0 | 1 = `RLD 0/2 3.2` (the count stays while reloading), 0 = `RLD 3.2`. Also for flares. |
-| `CustomWeaponNames` | 1 | 1 = use your names from `[WeaponNames]`, 0 = the game's names. |
-| `CueInfoX` / `CueMarkerWidth` | 162 / 40 | Where the status starts, right of the name / how far the names move right for the `>` (with ShowAllWeapons). |
 | `AoALabel` | 1 | 1 = "α", 0 = "AOA". |
-| `SideLabelAlign` | 1 | 1 = the M / α / G labels centred on one column, 0 = right-aligned. |
+| `SideLabelAlign` | 1 | 1 = the M, α and G labels in one centred column, 0 = aligned right. |
+| `ShowWeaponCue` / `ShowFlareCue` | 1 / 1 | Weapon status and flare status below ALT. |
+| `ShowAllWeapons` | 0 | 1 = MSL and each special weapon on its own line, with `>` on the selected weapon. Each line continues its reload while another weapon is selected. 0 = the selected weapon only. |
+| `UnselectedCount` | 1 | With ShowAllWeapons: 1 = all lines show their count, 0 = only the selected weapon shows its count. |
+| `HideEmptyWeapons` | 0 | With ShowAllWeapons: 1 = the line of an empty weapon goes away when you select a different weapon (after its OUT warning). |
+| `ReloadCount` | 0 | 1 = `RLD 0/2 3.2` (the count stays during reload), 0 = `RLD 3.2`. This also applies to flares. |
+| `CustomWeaponNames` | 1 | 1 = use your names from `[WeaponNames]`, 0 = use the game's names. |
+| `CueInfoX` / `CueMarkerWidth` | 162 / 40 | Where the status starts, right of the name / how far the names move right for the `>` (with ShowAllWeapons). |
 | `GMeterSize` / `WeaponCueSize` | 36 / 36 | Text size of the flight data / of the weapon and flare status. |
-| `FlightDataX` / `FlightDataY` | -532 / 1125 | Where the lines under SPEED end (the SPEED box's tip) / the first line's top. |
-| `WeaponsX` / `WeaponsY` | 532 / 1125 | Where the lines under ALT start (the ALT box's tip) / the first line's top. |
-| `LineSpacing` | 60 | From one line to the next, both sides. |
-| `FlashSeconds` / `FlashRate` | 3 / 3 | How long OUT flashes, and how fast. FlashSeconds = 0 turns it off. |
-| `AfterburnerOnDelay` / `AfterburnerOffDelay` | 2.7 / 1.5 | A/B timing in the cockpit and first-person views (see the notes). |
+| `FlightDataX` / `FlightDataY` | -532 / 1125 | Where the lines next to SPEED end (the tip of the SPEED box) / the top of the first line. |
+| `WeaponsX` / `WeaponsY` | 532 / 1125 | Where the lines next to ALT start (the tip of the ALT box) / the top of the first line. |
+| `LineSpacing` | 60 | Distance from one line to the next, on both sides. |
+| `FlashSeconds` / `FlashRate` | 3 / 3 | How long OUT flashes, and how fast. FlashSeconds = 0 turns off the flash. |
+| `AfterburnerOnDelay` / `AfterburnerOffDelay` | 2.7 / 1.5 | A/B timing in the cockpit view and the first-person view. The game does not report the afterburner in these views, so A/B comes on after you hold the accelerate button this long, and goes off this long after you release it. In the third-person view, A/B is exact. |
+
+</details>
+
+<details>
+<summary><b>G meter and over-G warning</b></summary>
+
+| Setting | Default | What it does |
+|---|---|---|
+| `GMeterScale` | 0.18 | How much of the game's manoeuvring G shows (see [About the G meter](#about-the-g-meter)). |
+| `GMeterCurve` | 1 | 1 = soft limit above `GMeterKnee`, 0 = no limit. |
+| `GMeterKnee` / `GMeterMax` | 9 / 14 | Exact up to `GMeterKnee`. Above it, the value bends smoothly toward `GMeterMax` and never goes past it. |
+| `GMeterSmoothing` | 0.30 | Seconds. A higher value is calmer but reacts more slowly. |
+| `ShowOverG` | 1 | 1 = over-G warning on, 0 = off. It works also when the G load line is off. |
+| `OverGThreshold` / `OverGHoldSeconds` | 9 / 1 | `OVERLOAD` shows when the G meter reads this value or more, for this time. |
+| `OverGStyle` | 3 | 0 = steady, 1 = flashing, 2 = steady then flashing, 3 = steady then a flashing `HIGH OVERLOAD`. |
+| `OverGSevere` / `OverGSevereHoldSeconds` | 11 / 0 | The second stage (styles 2 and 3): from this G, for this time. |
+| `OverGFlashRate` | 3 | Flashes per second. |
+| `OverGPosX` / `OverGPosY` / `OverGScale` | 0 / 1480 / 1 | Centre of the text (from the screen centre / from the top, in HUD units) and size. Use F7 to set it in the game. |
+| `OverGSize` | 40 | Base text size. |
+
+The warning uses the same approximate G as the G meter. Thus a threshold at or above `GMeterMax`
+never triggers. The warning goes away 0.3 G below its threshold, so it does not flicker.
+
+</details>
+
+<details>
+<summary><b>Other</b></summary>
+
+| Setting | Default | What it does |
+|---|---|---|
+| `UpdateMs` | 16 | Refresh interval in milliseconds. On a slow PC, set it to 33. |
+
+</details>
 
 ### Custom weapon names
 
-The `[WeaponNames]` section at the end of `config.ini` sets your own names for the weapon and
-flare lines: on the left the name the HUD shows, on the right yours. Remove the `;` in front of
-an example, or add your own lines, then restart the game:
+The `[WeaponNames]` section at the end of `config.ini` sets your own names for the weapon lines
+and the flare line. On the left is the name that the game shows. On the right is your name.
+
+1. Open `config.ini` and go to `[WeaponNames]` at the end.
+2. Remove the `;` at the start of an example line, or add a new line.
+3. Restart the game.
 
 ```ini
 [WeaponNames]
@@ -244,140 +261,205 @@ QAAM = 9M
 FLR = CM
 ```
 
-One list covers every aircraft: a name only shows when that weapon is on the aircraft. Capitals
-don't matter on the left. Keep names to about 4 letters, or raise `CueInfoX`. "Custom weapon
-names" in the menu (or `CustomWeaponNames = 0`) switches back to the game's names. Your names are
-kept across updates like the other settings.
+- One list is for all aircraft. A name shows only if the aircraft carries that weapon.
+- Upper case and lower case are the same on the left.
+- Use names of 4 characters or less. For longer names, increase `CueInfoX`.
+- To use the game's names again, turn off **Custom weapon names** in the menu (or set
+  `CustomWeaponNames = 0`).
+- Your names stay after an update, like your other settings.
 
-### G meter and over-G warning
+## Camera views
 
-| Setting | Default | What it does |
-|---|---|---|
-| `GMeterScale` | 0.18 | How much of the game's manoeuvring G is shown (see below). |
-| `GMeterKnee` / `GMeterMax` | 9 / 14 | Exact up to `GMeterKnee`, then bends smoothly toward `GMeterMax` and never passes it. |
-| `GMeterSmoothing` | 0.30 | Seconds; higher reads calmer but follows changes later. |
-| `ShowOverG` | 1 | The over-G warning (0 = off). Works even with the G meter line switched off. |
-| `OverGThreshold` / `OverGHoldSeconds` | 9 / 1 | `OVERLOAD` once the G meter has read at least this for this long. |
-| `OverGStyle` | 3 | 0 = steady, 1 = flashing, 2 = steady then flashing, 3 = steady then a flashing `HIGH OVERLOAD`. |
-| `OverGSevere` / `OverGSevereHoldSeconds` | 11 / 0 | The second stage (styles 2 and 3): from this G, held this long. |
-| `OverGFlashRate` | 3 | Flashes per second. |
-| `OverGPosX` / `OverGPosY` / `OverGScale` | 0 / 1480 / 1 | The text's centre (from the screen centre / from the top, in HUD units) and size. Easiest to set with F7. |
-| `OverGSize` | 40 | Base text size. |
+The third-person view shows all parts that you turned on. The cockpit view and the first-person
+view have their own HUD, so by default they show nothing from this mod.
 
-The warning uses the same approximate G as the G meter, so thresholds at or above `GMeterMax`
-never trigger. It goes away 0.3 G below its threshold, so it doesn't flicker at the edge.
+Each view has its own setting for each part. For example, you can show Mach and the weapon status
+in the cockpit view, but not the heading tape. The part must also be on in general (`ShowMach`
+and so on). In each view, the lines that show stay together without gaps.
 
-### Other
+| Cockpit view | First-person view | Default | Part |
+|---|---|---|---|
+| `CockpitCompass` | `FirstPersonCompass` | 0 | Heading tape |
+| `CockpitLadder` | `FirstPersonLadder` | 0 | Pitch ladder and "W" |
+| `CockpitMach` | `FirstPersonMach` | 0 | Mach number |
+| `CockpitAoA` | `FirstPersonAoA` | 0 | Angle of attack |
+| `CockpitGMeter` | `FirstPersonGMeter` | 0 | G load |
+| `CockpitOverG` | `FirstPersonOverG` | 0 | Over-G warning |
+| `CockpitVSI` | `FirstPersonVSI` | 0 | Vertical speed |
+| `CockpitAB` | `FirstPersonAB` | 0 | A/B |
+| `CockpitWeapons` | `FirstPersonWeapons` | 0 | Weapon status |
+| `CockpitFlares` | `FirstPersonFlares` | 0 | Flare status |
+| `CockpitSway` | `FirstPersonSway` | 1 | In these views, the game's HUD sways with the camera. 1 = the mod's parts sway with SPEED and ALT, 0 = they stay still. The pitch ladder always follows the real horizon, so it never sways. |
 
-| Setting | Default | What it does |
-|---|---|---|
-| `UpdateMs` | 16 | Refresh interval in milliseconds. Raise to 33 on slower PCs. |
+## About the flight data
 
-## About the G meter
+### About the G meter
 
-ACE COMBAT's arcade flight model turns far harder than a real aircraft, so its raw G reaches
-20 G and more in hard turns. That's why the G meter shows an **approximate**, scaled value instead. It
-doesn't aim to be realistic or accurate: it only gives a rough sense of how hard you're pulling,
-in a familiar range. It keeps gravity's part as it is (level flight reads 1.0, inverted -1.0),
-scales the manoeuvring part by `GMeterScale` (0.18 by default), and above 9 G bends smoothly
-toward 14 G without passing it. With the defaults, normal combat turns read about 3 to 6 G and
-hard turns about 6 to 10 G; the over-G warning comes up when you hold one of the hardest.
+The G meter shows an **approximate** value. It is **not** the game's raw G.
 
-It doesn't try to match what a real aircraft would pull in the same manoeuvre, and it's **not the
-game's raw G**. Set `GMeterScale = 1` and `GMeterCurve = 0` to see the raw value.
+ACE COMBAT has an arcade flight model. Aircraft turn much harder than real aircraft, so the raw G
+goes to 20 G or more in hard turns. The G meter scales this value into a familiar range. It gives
+a rough indication of how hard you pull. It is not realistic or accurate, and it does not try
+to match what a real aircraft would pull in the same manoeuvre.
 
-Mach, angle of attack and vertical speed aren't scaled: they're calculated directly from the
-game's own flight data (Mach uses the standard atmosphere's speed of sound). They describe how
-your aircraft moves in the game, which isn't always how a real aircraft would fly.
+How it calculates the value:
 
-## Notes
+- The part from gravity stays as it is. Level flight reads 1.0. Inverted level flight reads -1.0.
+- The manoeuvring part is multiplied by `GMeterScale` (default 0.18).
+- Above 9 G, the value bends smoothly toward 14 G and never goes past it.
 
-- Intended for the single-player campaign. Use mods in online modes at your own risk.
-- The weapon names come from the game's weapon-switch message (`SP WEAPON1: QAAM`). Until you've
-  switched to a special weapon once in a mission, it shows as `SP1` / `SP2`.
-- In the cockpit and first-person views the game doesn't report the afterburner, so A/B there
-  follows the accelerate button with the game's timing: on after 2.7 s held, off 1.5 s after
-  letting go. In third-person it's exact.
+With the default settings, normal combat turns read approximately 3 to 6 G. Hard turns read
+approximately 6 to 10 G. The over-G warning comes on during the hardest turns.
 
-## If something doesn't appear
+To see the game's raw value, set `GMeterScale = 1` and `GMeterCurve = 0`.
 
-1. Make sure you're in the **third-person view**. By default everything hides itself in the
-   cockpit and first-person views (see [Camera views](#camera-views)). If only the ladder or the
-   compass is missing, press **F8** or **F9**.
-2. Open `Game\Binaries\Win64\ue4ss\UE4SS.log` in a text editor and look for lines starting with
+### Mach, angle of attack and vertical speed
+
+These values are not scaled. They're calculated directly from the game's own flight data. They
+show how your aircraft moves in the game, which is not always how a real aircraft flies.
+
+- **Mach number:** your speed divided by the speed of sound at your altitude (standard
+  atmosphere).
+- **Angle of attack (α):** the angle between the aircraft's longitudinal axis (the nose) and the
+  direction of flight, seen from the side.
+- **Vertical speed (VS):** your rate of climb (positive) or descent (negative).
+
+<details>
+<summary><b>How the mod works</b></summary>
+
+The mod is one UE4SS Lua script. When the HUD of a mission appears, the mod finds the HUD's
+"ALT" label and goes up the widget tree to the HUD's full-screen root panel. It builds its parts
+there from standard UMG widgets: a clipping canvas, thin `Image` bars for the ticks and
+`TextBlock`s for the labels. Each frame, it reads the aircraft's forward vector, changes it into a
+heading and moves the marks. It changes a widget only when its position, opacity or visibility
+changes.
+
+The pitch ladder is a clipping window on the crosshair that rotates against the bank. In it, a
+strip with all the pitch lines moves up and down with the pitch. Thus each frame moves one widget
+and rotates one. The bank comes from the camera, so the ladder aligns with the screen.
+
+The flight data comes from the aircraft's velocity, orientation and altitude. The G meter
+measures the change of velocity along the aircraft's vertical axis. The weapon and flare status
+copy the game's weapon panel (its reload bars, selection markers and counters). The launcher
+counts and reload times come from the aircraft's weapon data. In the cockpit view and the
+first-person view, the parts copy the offset of the panel with SPEED and ALT, so they sway with it.
+
+In this game, the object search of UE4SS must scan all objects in memory. Thus the mod finds the
+player controller and the weapon panel once and keeps them, and does not search each frame.
+
+</details>
+
+## Updating
+
+Install the new version the same way as the first time: with the launcher, or copy the files over
+the old ones.
+
+An update brings a new `config.ini`. From 1.3.0, the mod keeps your settings:
+
+1. Each value that you change in `config.ini` (by hand, or with F7, F8 or F9) is also saved in
+   `%LOCALAPPDATA%\BANDAI NAMCO Entertainment\ACE COMBAT 8\Saved\Config\FlightHUDAdditions.ini`.
+   Updates do not change this file.
+2. When the mod finds a new `config.ini`, it writes your values back into it. The log then shows
+   `restored N of your settings from the backup`.
+
+- Do not change the `SettingsStamp` line near the end of `config.ini`. It connects the two files.
+- To go back to the default settings, delete `FlightHUDAdditions.ini` and the `SettingsStamp`
+  line.
+- Simple Mod Settings keeps the choices that you made in its menu.
+- An update always replaces `main.lua`. If you changed it, keep a copy.
+
+> [!IMPORTANT]
+> **Updating from 1.2.0 or earlier:** these versions did not keep a backup. Thus this update
+> brings the default `config.ini`. Write down your changed values before you update, then set
+> them again (use F7 for positions). After that, updates keep your settings.
+
+## Troubleshooting
+
+1. Make sure that you are in the **third-person view**. By default, the cockpit view and the
+   first-person view show nothing from this mod (see [Camera views](#camera-views)).
+2. If only the pitch ladder or the heading tape is missing, press **F8** or **F9**.
+3. Open `Game\Binaries\Win64\ue4ss\UE4SS.log` in a text editor. Find the lines that start with
    `[AC8Compass]`:
 
-   | What the log says | What it means | What to do |
+   | The log shows | Cause | What to do |
    |---|---|---|
-   | No `[AC8Compass]` lines at all | UE4SS didn't load the mod | Check that `enabled.txt` is in `ue4ss\Mods\AC8Compass\`, or that the mod is switched on in ACE8 Mod Launcher. |
-   | `Ready v1.4.0 ...` but no `Compass built` | The mod is running but hasn't found the flight HUD | Start a mission and fly for a few seconds. If it still doesn't appear, a game update may have changed the HUD. |
-   | `HUD root panel not found` | The game's HUD layout is different from the tested version | Most likely a game update. Please report it. |
-   | `Mod Settings integration failed: ...` | Simple Mod Settings is installed but couldn't connect | The mod still works from `config.ini`. Please report it, with the line. |
-   | `Error: ...` | Something went wrong | Please report it, with the error line. |
+   | No `[AC8Compass]` lines | UE4SS did not load the mod. | Make sure that `enabled.txt` is in `ue4ss\Mods\AC8Compass\`, or that the mod is on in ACE8 Mod Launcher. |
+   | `Ready v1.4.0 ...` but no `Compass built` | The mod runs, but it did not find the flight HUD. | Start a mission and fly for some seconds. If nothing shows, a game update possibly changed the HUD. |
+   | `HUD root panel not found` | The HUD layout is different from the tested version, probably because of a game update. | Report the problem. |
+   | `Mod Settings integration failed: ...` | Simple Mod Settings is installed, but the connection failed. | The mod continues to work from `config.ini`. Report the problem with this line. |
+   | `Error: ...` | An error occurred. | Report the problem with the error line. |
 
-3. To report a problem, open an issue at
-   [github.com/09ball/ac8-flight-hud-additions/issues](https://github.com/09ball/ac8-flight-hud-additions/issues)
-   or post in the Nexus comments. Include the `[AC8Compass]` lines from the log, your game
-   version, and how you installed the mod (launcher or manually).
-
-## How it works
-
-The mod is a single UE4SS Lua script. When a mission's HUD appears, it finds the HUD's "ALT"
-label and walks up the widget tree to the HUD's full-screen root panel. It then builds the tape
-there from standard UMG widgets: a clipping canvas, thin `Image` bars for the ticks and `TextBlock`s
-for the labels. Every frame it reads the aircraft's forward vector, turns it into a compass heading
-and slides the marks into place. It only touches a widget when its position, opacity or visibility
-actually changes.
-
-The pitch ladder is a clipping window centred on the crosshair that rotates against the bank. Inside
-it, a strip holding every rung slides up and down with the pitch, so each frame moves one widget
-and turns one. The bank comes from the camera, so the ladder lines up with what's on screen.
-
-The flight data comes from the aircraft's velocity, orientation and altitude: Mach uses the
-standard atmosphere's speed of sound at your height, the angle of attack is the angle between the
-nose and the velocity seen from the side, and the G meter measures the change in velocity along
-the aircraft's up direction. The weapon and flare status copy the game's own weapon panel (its
-reload bars, selection markers and counters). In the cockpit and first-person views, the readouts
-copy the offset of the panel holding SPEED and ALT, so they sway with it.
-
-UE4SS's object lookup has to scan every object in memory in this game, so the player controller
-and the weapon panel are looked up once and cached rather than searched for every frame.
-
-## Changelog
-
-- **1.4.0:** Show all weapons (optional): MSL and each special weapon on its own line, with `>`
-  on the selected one, real names and launcher counts from the start of the mission, and reload
-  timers that keep counting while another weapon is selected (based on work by Beaglerush).
-  New options: count on unselected weapons, hide empty weapons, count while reloading
-  (`RLD 0/2 3.2`), and custom weapon names in `config.ini`, switchable in the menu. Each weapon's
-  OUT flashes on its own. Reload timers reset when a mission is restarted. Shorter menu
-  descriptions with [ON] / [OFF].
-- **1.3.0:** Your settings now survive updates: they're also kept in the game's save folder and
-  written back into a fresh `config.ini`. New over-G warning under the crosshair (`OVERLOAD`,
-  then a flashing `HIGH OVERLOAD`; suggested by MasterMiller84 on Nexus), with four styles, adjustable thresholds and hold times, and
-  F7 placement. G meter retuned (exact up to 9 G, ceiling 14 G) and fully adjustable in a new
-  "G meter and over-G" menu section. Menu numbers now move in steps of 0.1 or finer. The M / α / G
-  labels are centred on one column. With Simple Mod Settings, F7 no longer writes the menu's
-  compass and ladder switches into `config.ini`.
-- **1.2.0:** Flight data next to SPEED and ALT: Mach, angle of attack, G meter, A/B light and
-  vertical speed (m/s or ft/min). Weapon and flare status under ALT, with a flashing OUT warning.
-  Optional in-game settings menu with Simple Mod Settings. Every part can be switched on or off
-  separately for the cockpit and first-person views, and sways with the game's HUD there. Switched-off lines leave
-  no gap. Renamed to Flight HUD Additions, since it's no longer limited to the third-person view.
-- **1.1.0:** Pitch ladder and "W" nose marker around the crosshair (suggested by MidnightRider00 on Nexus).
-  F8 shows / hides the ladder, F9 the compass. Renamed to Third-Person Flight HUD.
-- **1.0.0:** First release.
+4. To report a problem, open an issue on
+   [GitHub](https://github.com/09ball/ac8-flight-hud-additions/issues) or write in the Nexus
+   comments. Include:
+   - the `[AC8Compass]` lines from the log,
+   - your game version,
+   - how you installed the mod (launcher or manually).
 
 ## Credits
 
 - Mod by **09ball**
 - Pitch ladder idea: **MidnightRider00**
 - Over-G/Overload warning idea: **MasterMiller84**
-- Show all weapons, reload timers for unselected weapons and custom weapon names: based on work by **Beaglerush**
+- Show all weapons, reload timers for unselected weapons and custom weapon names: adapted from **Beaglerush**'s modified version of this mod
 - Optional settings menu: **[Simple Mod Settings](https://www.nexusmods.com/acecombat8wingsoftheve/mods/165)** (AC8ModSettings) by **neuclyd**, a separate mod on Nexus Mods
 - Thanks to [ACE8 Mod Launcher and Loader](https://www.nexusmods.com/acecombat8wingsoftheve/mods/64) by **NotalieNNA** for making installing and updating mods easy
 - Built with [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS)
 
+## Changelog
+
+**1.4.0**
+
+- All weapons at once (optional): MSL and each special weapon on its own line, with `>` on the
+  selected weapon. Real names and launcher counts from the start of the mission. Reload timers
+  continue while a different weapon is selected. Adapted from Beaglerush's modified version.
+- New options: count on unselected weapons, hide empty weapons, count during reload
+  (`RLD 0/2 3.2`).
+- Custom weapon names in `config.ini`, with an on/off setting in the menu.
+- The OUT warning of each weapon flashes separately.
+- Reload timers reset when you restart a mission.
+- Shorter menu descriptions with [ON] / [OFF].
+
+<details>
+<summary><b>Earlier versions</b></summary>
+
+**1.3.0**
+
+- Your settings stay after an update: the mod keeps them in the game's save folder and writes
+  them back into a new `config.ini`.
+- New over-G warning below the crosshair (`OVERLOAD`, then a flashing `HIGH OVERLOAD`), suggested
+  by MasterMiller84 on Nexus. Four styles, adjustable thresholds and hold times, F7 placement.
+- G meter retuned (exact up to 9 G, ceiling 14 G), with all settings in a new "G meter and
+  over-G" menu section.
+- Menu numbers change in steps of 0.1 or less.
+- The M, α and G labels are in one centred column.
+- With Simple Mod Settings, F7 no longer writes the menu's heading tape and ladder settings into
+  `config.ini`.
+
+**1.2.0**
+
+- Flight data next to SPEED and ALT: Mach, angle of attack, G meter, A/B light and vertical speed
+  (m/s or ft/min).
+- Weapon and flare status below ALT, with a flashing OUT warning.
+- Optional in-game settings menu with Simple Mod Settings.
+- Each part has its own setting for the cockpit view and the first-person view, and sways with
+  the game's HUD there.
+- Lines that are off leave no gap.
+- New name: Flight HUD Additions, because the mod is no longer only for the third-person view.
+
+**1.1.0**
+
+- Pitch ladder and "W" waterline symbol around the crosshair, suggested by MidnightRider00 on
+  Nexus.
+- F8 shows or hides the ladder, F9 the heading tape.
+- New name: Third-Person Flight HUD.
+
+**1.0.0**
+
+- First release.
+
+</details>
+
 ## License
 
-MIT. See `LICENSE`.
+MIT. See [LICENSE](LICENSE).
