@@ -1,5 +1,5 @@
 --[[
-    Flight HUD Additions for ACE COMBAT 8 (formerly Third-Person Flight HUD)     v1.3.0
+    Flight HUD Additions for ACE COMBAT 8 (formerly Third-Person Flight HUD)     v1.4.0
     A UE4SS Lua mod.
 
     Adds a sliding heading tape to the flight HUD:
@@ -121,6 +121,12 @@ local cfg = {
     ThrottleBoxHeight = 56,
     ThrottleBoxLine   = 3,   -- outline thickness
     ShowWeaponCue     = 1,   -- MSL RDY 2/2 / RLD 3.2 (ALT side, line 1)
+    ShowAllWeapons    = 0,   -- 1 = MSL, SP1 and SP2 on their own lines, the selected one marked ">"
+    CueMarkerWidth    = 40,  -- with ShowAllWeapons, the names move this far right to make room for ">"
+    ReloadCount       = 0,   -- 1 = keep the count while reloading (RLD 0/2 3.2), 0 = RLD 3.2
+    UnselectedCount   = 1,   -- with ShowAllWeapons: 1 = count on every line, 0 = only the selected one
+    HideEmptyWeapons  = 0,   -- with ShowAllWeapons: 1 = an empty weapon's line goes when not selected
+    CustomWeaponNames = 1,   -- 1 = use the labels from [WeaponNames], 0 = the game's names
     WeaponCueSize     = 36,  -- text size of the ALT side lines
     ShowFlareCue      = 1,   -- FLR RDY 2/2 / RLD 12.4 (ALT side, next line)
     FlashRate         = 3,   -- warning flashes per second (FLR OUT)
@@ -157,26 +163,44 @@ end
 local fileValues = {}   -- what config.ini says (not the Mod Settings menu): the base for the backup
 local stamp = 0
 
+-- Custom weapon labels from the [WeaponNames] section (in-game code -> label, e.g. QAAM -> 9M).
+-- Kept in the backup like the other settings.
+local weaponNames = {}
+local function displayWeaponName(raw)
+    if not raw or raw == '' or cfg.CustomWeaponNames == 0 then return raw end
+    return weaponNames[raw:upper()] or raw
+end
+
+-- Reads config.ini or the backup: the settings (from anywhere but [WeaponNames]), the stamp, the
+-- lines it couldn't use, and the [WeaponNames] entries.
 local function readIni(path)
     local f = path and io.open(path, 'r')
     if not f then return nil end
     local text = f:read('*a'):gsub('^\239\187\191', '')   -- strip a UTF-8 BOM if present
     f:close()
-    local values, fileStamp, unknown = {}, 0, {}
+    local values, fileStamp, unknown, names = {}, 0, {}, {}
+    local section = 'general'
     for raw in text:gmatch('[^\r\n]+') do
         local line = raw:match('^%s*(.-)%s*$')
-        if line ~= '' and not line:match('^[#;%[]') then
+        local sec = line:match('^%[%s*(.-)%s*%]$')
+        if sec then
+            section = sec:lower()
+        elseif line ~= '' and not line:match('^[#;]') then
             local key, value = line:match('^(%w+)%s*=%s*(%-?[%d%.]+)$')
             if key == 'SettingsStamp' then
                 fileStamp = tonumber(value) or 0
             elseif key and cfg[key] ~= nil and tonumber(value) then
                 values[key] = tonumber(value)
+            elseif section == 'weaponnames' then
+                local code, label = line:match('^([%w_%-]+)%s*=%s*(.-)$')
+                label = label and label:gsub('%s*;.*$', '')
+                if code and label ~= '' then names[code:upper()] = label else unknown[#unknown + 1] = line end
             else
                 unknown[#unknown + 1] = line
             end
         end
     end
-    return values, fileStamp, unknown
+    return values, fileStamp, unknown, names
 end
 
 local function formatNumber(v)
@@ -185,25 +209,66 @@ local function formatNumber(v)
 end
 
 -- Sets "Key = value" lines in config.ini, keeping every other line and comment as is; keys that
--- aren't there yet are added at the end.
-local function writeConfigValues(values, order)
+-- aren't there yet are added at the end of the settings, before any [WeaponNames] section.
+-- names (optional): [WeaponNames] entries to set the same way, added to that section (which is
+-- created at the end if it's missing).
+local function writeConfigValues(values, order, names)
     local text = ''
     local f = io.open(CONFIG, 'r')
     if f then text = f:read('*a'); f:close() end
 
-    local lines, written = {}, {}
+    local lines, written, namesWritten = {}, {}, {}
+    local section, generalEnd, namesEnd = 'general', nil, nil
     for line in (text .. '\n'):gmatch('([^\n]*)\n') do
         line = line:gsub('\r$', '')
-        local key = line:match('^%s*(%w+)%s*=')
-        if key and values[key] then
-            line = key .. ' = ' .. values[key]
-            written[key] = true
+        local sec = line:match('^%s*%[%s*(.-)%s*%]%s*$')
+        if sec then
+            local nextSection = sec:lower()
+            if nextSection ~= 'general' and not generalEnd then generalEnd = #lines end
+            if section == 'weaponnames' then namesEnd = #lines end
+            section = nextSection
+        else
+            local key = line:match('^%s*(%w+)%s*=')
+            local code = line:match('^%s*([%w_%-]+)%s*=')
+            if key and values[key] then
+                line = key .. ' = ' .. values[key]
+                written[key] = true
+            elseif section == 'weaponnames' and names and code and names[code:upper()] then
+                line = code .. ' = ' .. names[code:upper()]
+                namesWritten[code:upper()] = true
+            end
         end
         lines[#lines + 1] = line
     end
     while #lines > 0 and lines[#lines] == '' do lines[#lines] = nil end
+    if section == 'weaponnames' then namesEnd = #lines end
+    -- Inserting at a section's end goes before the blank lines that close it.
+    local function sectionEnd(i)
+        while i > 0 and lines[i] == '' do i = i - 1 end
+        return i
+    end
+
+    if names then   -- first, as it's further down than the settings
+        local missing = {}
+        for code, label in pairs(names) do
+            if not namesWritten[code] then missing[#missing + 1] = code .. ' = ' .. label end
+        end
+        table.sort(missing)
+        if #missing > 0 and namesEnd then
+            local at = sectionEnd(namesEnd)
+            for i, l in ipairs(missing) do table.insert(lines, at + i, l) end
+        elseif #missing > 0 then
+            lines[#lines + 1] = ''
+            lines[#lines + 1] = '[WeaponNames]'
+            for _, l in ipairs(missing) do lines[#lines + 1] = l end
+        end
+    end
+    local at = generalEnd and sectionEnd(generalEnd) or #lines
     for _, key in ipairs(order) do
-        if values[key] and not written[key] then lines[#lines + 1] = key .. ' = ' .. values[key] end
+        if values[key] and not written[key] then
+            at = at + 1
+            table.insert(lines, at, key .. ' = ' .. values[key])
+        end
     end
 
     local out = io.open(CONFIG, 'w')
@@ -228,16 +293,24 @@ local function writeBackup()
     out:write('; back to the defaults the next time config.ini is replaced.\n')
     out:write('SettingsStamp = ', formatNumber(stamp), '\n')
     for _, k in ipairs(keys) do out:write(k, ' = ', formatNumber(fileValues[k]), '\n') end
+    local codes = {}
+    for code in pairs(weaponNames) do codes[#codes + 1] = code end
+    if #codes > 0 then
+        table.sort(codes)
+        out:write('[WeaponNames]\n')
+        for _, code in ipairs(codes) do out:write(code, ' = ', weaponNames[code], '\n') end
+    end
     out:close()
 end
 
 local function loadConfig()
-    local values, iniStamp, unknown = readIni(CONFIG)
-    if not values then log('config.ini not found, using defaults'); values, iniStamp, unknown = {}, 0, {} end
+    local values, iniStamp, unknown, names = readIni(CONFIG)
+    if not values then log('config.ini not found, using defaults'); values, iniStamp, unknown, names = {}, 0, {}, {} end
     for _, line in ipairs(unknown) do log('Ignoring unknown config line: ' .. line) end
-    local saved, savedStamp = readIni(BACKUP)
+    local saved, savedStamp, _, savedNames = readIni(BACKUP)
 
     for k, v in pairs(values) do fileValues[k] = v end
+    for code, label in pairs(names) do weaponNames[code] = label end
     if saved and savedStamp ~= 0 and savedStamp == iniStamp then
         stamp = iniStamp                       -- the player's own config.ini: it counts
     else
@@ -249,7 +322,15 @@ local function loadConfig()
             restore[k], order[#order + 1] = formatNumber(v), k
             count = count + 1
         end
-        writeConfigValues(restore, order)
+        local restoreNames = nil
+        for code, label in pairs(savedNames or {}) do
+            if weaponNames[code] ~= label then
+                restoreNames = restoreNames or {}
+                weaponNames[code], restoreNames[code] = label, label
+                count = count + 1
+            end
+        end
+        writeConfigValues(restore, order, restoreNames)
         if count > 0 then log(string.format('New config.ini: restored %d of your settings from the backup', count)) end
     end
     for k, v in pairs(fileValues) do cfg[k] = v end
@@ -889,22 +970,37 @@ local function buildTape()
     -- the selection markers (NormalWeaponSel / SpecialWeaponSel / SpecialWeaponSel2), and the
     -- weapon-switch message (e.g. "SP WEAPON1: QAAM") for the name.
     -- The weapon panel is scanned straight away (retried every ~2 s if it isn't there yet).
-    ui.cue, ui.cueBars, ui.cueSel, ui.cueMsg, ui.cueScans, ui.cueScanFrame = nil, {}, {}, nil, 0, -1000
-    ui.cueCounts = {}
+    ui.cue, ui.cueSp1, ui.cueSp2, ui.cueRows = nil, nil, nil, nil
+    ui.cueBars, ui.cueSel, ui.cueMsg, ui.cueScans, ui.cueScanFrame = {}, {}, nil, 0, -1000
+    ui.cueCounts, ui.cueEquipped, ui.cueEquipFrame = {}, nil, nil
+    ui.cueNameWidgets, ui.cueNameFrame, ui.cuePanelNames, ui.cueHidden = {}, nil, nil, nil
     -- Weapon and flare cues in two columns: the name at the ALT box's tip, and the rest
     -- ("RLD 4.1", "RDY 1/2 3.0", "OUT") starting CueInfoX further right, so it lines up.
+    -- With ShowAllWeapons there's a ">" column first, and the other two move CueMarkerWidth right.
+    local allWeapons = cfg.ShowAllWeapons ~= 0
+    local markerWidth = allWeapons and cfg.CueMarkerWidth or 0
     local function cueRow(name, x, y)
-        return newRow(name, x, y, cfg.WeaponCueSize, {
-            { x = 0, align = 0 },
-            { x = cfg.CueInfoX, align = 0 },
-        })
+        local cols = { { x = markerWidth, align = 0 }, { x = markerWidth + cfg.CueInfoX, align = 0 } }
+        if allWeapons then table.insert(cols, 1, { x = 0, align = 0 }) end
+        return newRow(name, x, y, cfg.WeaponCueSize, cols)
     end
     if cfg.ShowWeaponCue ~= 0 then pcall(function()
-        ui.cue, ui.cueParts = cueRow('AC8WeaponCue', cfg.WeaponsX, nextWeaponsY())
-        -- The weapon names (ui.cueNames) are kept across rebuilds; they're only cleared for a new
-        -- aircraft. The last message is read again, in case it's still the current weapon's.
-        ui.cueText, ui.cueFlash, ui.cueSlot, ui.cueOut, ui.cueLastMsg = nil, { opacity = 1 }, nil, false, nil
+        -- One row for the selected weapon, or with ShowAllWeapons one per slot (ui.cue = MSL).
+        local rows = allWeapons
+            and { { 'cue', 'AC8WeaponCue', 'normal' }, { 'cueSp1', 'AC8WeaponCueSp1', 'sp1' }, { 'cueSp2', 'AC8WeaponCueSp2', 'sp2' } }
+            or { { 'cue', 'AC8WeaponCue', nil } }
+        ui.cueRows = {}
+        for _, r in ipairs(rows) do
+            local panel, parts = cueRow(r[2], cfg.WeaponsX, nextWeaponsY())
+            ui[r[1]] = panel
+            ui.cueRows[#ui.cueRows + 1] = { panel = panel, parts = parts, slot = r[3] }
+        end
+        -- The weapon names (ui.cueNames) and reload states (ui.cueSlots) are kept across
+        -- rebuilds; they're only cleared for a new aircraft. The last message is read again, in
+        -- case it's still the current weapon's.
+        ui.cueLastMsg = nil
         ui.cueNames = ui.cueNames or {}
+        ui.cueSlots = ui.cueSlots or {}
     end) end
 
     -- Flare cue under the weapon cue, fed by the same panel (FlarePB0/1).
@@ -1033,6 +1129,12 @@ local function setRow(parts, ...)
             pcall(function() p.w:SetText(FText(text)) end)
         end
     end
+end
+
+-- Sets a weapon or flare row: marker (">" or ""), name, and status line. Rows without a marker
+-- column (ShowAllWeapons off) just get the name and status.
+local function setCueRow(parts, marker, name, info)
+    if parts and #parts == 3 then setRow(parts, marker, name, info) else setRow(parts, name, info) end
 end
 
 -- G meter. Load factor along the aircraft's up direction, in two parts:
@@ -1295,7 +1397,7 @@ local function scanWeaponPanel()
         local n = w:GetFullName()
         return n:find('/Engine/Transient', 1, true) and n:find('WBP_HUD_Chronicle_MainFlight', 1, true)
     end
-    local bars, flares, sel, msg, flareCount, counts = {}, {}, {}, nil, nil, {}
+    local bars, flares, sel, msg, flareCount, counts, names = {}, {}, {}, nil, nil, {}, {}
     for _, pb in ipairs(FindAllOf('ProgressBar') or {}) do
         if valid(pb) then pcall(function()
             local name = pb:GetFName():ToString()
@@ -1313,8 +1415,12 @@ local function scanWeaponPanel()
             local name = tb:GetFName():ToString()
             if (name == 'NormalWeaponSel' or name == 'SpecialWeaponSel' or name == 'SpecialWeaponSel2'
                 or name == 'WeaponMessageText' or name == 'FlareCountTextBP' or name == 'MainWeaponCountTextBP'
-                or name == 'SpecialWeaponCountTextBP' or name == 'SpecialWeaponCountTextBP2') and live(tb) then
+                or name == 'SpecialWeaponCountTextBP' or name == 'SpecialWeaponCountTextBP2'
+                or name == 'MainWeaponTextBP' or name == 'SpecialWeaponTextBP' or name == 'SpecialWeaponTextBP2') and live(tb) then
                 if name == 'NormalWeaponSel' then sel.normal = tb
+                elseif name == 'MainWeaponTextBP' then names.normal = tb
+                elseif name == 'SpecialWeaponTextBP' then names.sp1 = tb
+                elseif name == 'SpecialWeaponTextBP2' then names.sp2 = tb
                 elseif name == 'MainWeaponCountTextBP' then counts.normal = tb
                 elseif name == 'SpecialWeaponCountTextBP' then counts.sp1 = tb
                 elseif name == 'SpecialWeaponCountTextBP2' then counts.sp2 = tb
@@ -1326,6 +1432,7 @@ local function scanWeaponPanel()
         end) end
     end
     ui.cueBars, ui.cueSel, ui.cueMsg, ui.flareBars, ui.flareCount, ui.cueCounts = bars, sel, msg, flares, flareCount, counts
+    ui.cueNameWidgets = names
     log(string.format('Weapon cue: %d reload bars (%s), %d flare bars, selection %s/%s/%s, message %s (scan %d)', #bars,
         table.concat((function() local n = {} for _, b in ipairs(bars) do n[#n + 1] = b.name end return n end)(), ','),
         #flares, tostring(sel.normal ~= nil), tostring(sel.sp1 ~= nil), tostring(sel.sp2 ~= nil), tostring(msg ~= nil),
@@ -1334,7 +1441,16 @@ end
 
 -- Reload bars (each refills from ~0 to `full`): "<label> RDY 2/2" while any is full (plus the
 -- seconds until the next one is back, "RDY 1/2 3.0", while another is reloading), otherwise
--- "<label> RLD 3.2" with the seconds until the first is full again (from each bar's fill rate).
+-- "<label> RLD 3.2" with the seconds until the first is full again (from each bar's fill rate),
+-- or with ReloadCount "RLD 0/2 3.2", so the timer sits in the same place as in "RDY 1/2 3.0".
+local function cueStatus(ready, total, eta)
+    local timer = eta and string.format('%.1f', eta) or ''
+    local count = string.format('%d/%d', ready, total)
+    if ready > 0 then return 'RDY', count, ready < total and timer or '' end
+    if cfg.ReloadCount ~= 0 then return 'RLD', count, timer end
+    return 'RLD', timer, ''
+end
+
 local function barsText(label, bars, now, full)
     local total, ready, eta = 0, 0, nil
     for _, b in ipairs(bars) do
@@ -1362,12 +1478,7 @@ local function barsText(label, bars, now, full)
     end
     -- Returned as the cue row's columns: name, status, value, timer.
     if total == 0 then return '', '', '', '' end
-    if ready > 0 then
-        -- Some ready, some reloading: also show when the next one is back ("MSL RDY 1/2 3.0").
-        local timer = (ready < total and eta) and string.format('%.1f', eta) or ''
-        return label, 'RDY', string.format('%d/%d', ready, total), timer
-    end
-    return label, 'RLD', eta and string.format('%.1f', eta) or '', ''
+    return label, cueStatus(ready, total, eta)
 end
 
 -- Warning flash (for "OUT"): FlashRate times a second for FlashSeconds, then steady.
@@ -1378,6 +1489,15 @@ local function setWarning(flash, start, keep, now)
     elseif not keep then
         flash.start = nil
     end
+end
+
+-- The opacity a flash has right now (1 or 0); clears it once FlashSeconds are over. For a flash
+-- shared by several widgets, which each keep their own last opacity.
+local function flashOpacity(flash, now)
+    if not flash.start then return 1 end
+    local t = now - flash.start
+    if t >= cfg.FlashSeconds or t < 0 then flash.start = nil; return 1 end
+    return ((t * cfg.FlashRate) % 1 >= 0.5) and 0 or 1
 end
 
 local function updateFlash(widget, flash, now)
@@ -1396,22 +1516,199 @@ local function updateFlash(widget, flash, now)
     end
 end
 
+-- Each weapon slot (normal = MSL, sp1, sp2) keeps its own reload state, because the game's panel
+-- has one set of reload bars, for the selected weapon only. A slot's state remembers each
+-- launcher's last fill and fill rate, so after switching away its reload keeps counting (in game
+-- time, so it stops while paused), and after switching back the timer is there straight away.
+-- Idea and first version: Beaglerush.
+local CUE_DEFAULT_NAMES = { normal = 'MSL', sp1 = 'SP1', sp2 = 'SP2' }
+
+local function newSlotState(info)
+    info = info or {}
+    return {
+        known = false,      -- true once it has been selected (and its bars seen)
+        total = info.count or 0,   -- launchers (from the weapon data until its bars are seen)
+        bars = {},          -- per launcher: { p = fill, t = time, rate, sampleP, sampleT }
+        rate = nil,         -- the slot's fill rate (fraction per second), from any launcher
+        loadTime = info.loadTime,
+        out = nil,
+        flash = {},         -- its OUT flash ({ start = time } while flashing)
+    }
+end
+
+-- Each equipped weapon's launcher count (MaxLoadedCount: MSL 2, QAAM 2, 4AAM 4) and base reload
+-- time (LoadTime), from the aircraft's weapon list, by slot: { count, loadTime }. The count lets
+-- a weapon show "RDY 4/4" before it's first selected; the reload time is a fallback for a slot
+-- whose fill rate hasn't been seen yet (fired and switched away at once). Once a weapon's own
+-- reload bars have been seen, they count instead.
+local function readSlotInfo(pawn)
+    local out = {}
+    pcall(function()
+        local act = pawn.PlayerWeaponActivator
+        local eq = valid(act) and act.EquippedWeapons
+        local configs = eq and eq.Configs
+        if not configs then return end
+        local n = configs:GetArrayNum()
+        if type(n) ~= 'number' or n <= 0 or n > 16 then return end
+        local sp1Id = try(function() return pawn.PlaneSpWeaponID1 end)
+        local sp2Id = try(function() return pawn.PlaneSpWeaponID2 end)
+        configs:ForEach(function(_, elem)
+            pcall(function()
+                local item = elem:get()
+                local cdo = item and item.WeaponClassDefaultObject
+                if not valid(cdo) then return end
+                local id = cdo.WeaponID
+                local lt = try(function() return cdo.LoadTime end)
+                local count = try(function() return cdo.MaxLoadedCount end)
+                local info = {
+                    loadTime = (type(lt) == 'number' and lt > 0) and lt or nil,
+                    count = (type(count) == 'number' and count >= 1 and count <= 12) and math.floor(count) or nil,
+                }
+                if not (info.loadTime or info.count) then return end
+                if id == 2 or tostring(id):find('WID_msl', 1, true) then out.normal = out.normal or info end
+                if sp1Id ~= nil and id == sp1Id then out.sp1 = out.sp1 or info end
+                if sp2Id ~= nil and id == sp2Id then out.sp2 = out.sp2 or info end
+            end)
+        end)
+    end)
+    return out
+end
+
+local function enumIdNonZero(v)
+    if type(v) == 'number' then return v ~= 0 end
+    if type(v) == 'string' then return v ~= '' and not v:find('NONE', 1, true) end
+    if type(v) == 'userdata' then
+        local s = try(function() return v:ToString() end)
+        if type(s) == 'string' then return s ~= '' and not s:find('NONE', 1, true) end
+    end
+    return nil
+end
+
+local function widgetTreeShown(w)
+    local cur = w
+    for _ = 1, 8 do
+        if not (valid(cur) and shownWidget(cur)) then return false end
+        local slot = try(function() return cur.Slot end)
+        local parent = valid(slot) and try(function() return slot.Parent end)
+        if not valid(parent) then break end
+        cur = parent
+    end
+    return true
+end
+
+-- Whether the aircraft carries a special weapon in this slot (sp1 / sp2).
+local function slotEquipped(pawn, slot, selected)
+    if slot == selected then return true end
+    local id = try(function() return pawn[slot == 'sp1' and 'PlaneSpWeaponID1' or 'PlaneSpWeaponID2'] end)
+    local nonZero = enumIdNonZero(id)
+    if nonZero ~= nil then return nonZero end
+    local countWidget = ui.cueCounts[slot]   -- fallback: the panel shows a count for it
+    if valid(countWidget) and widgetTreeShown(countWidget) then
+        local text = try(function() return countWidget:GetText():ToString() end)
+        return text ~= nil and tonumber(text) ~= nil
+    end
+    return false
+end
+
+-- One slot's status, value and timer ("RDY", "1/2", "3.0"): from the live reload bars while
+-- it's selected, otherwise worked out from what they last showed.
+local function slotStatus(state, selected, justSwitched, now, out)
+    if out then return 'OUT', '', '' end
+    local fallbackRate = (state.loadTime and state.loadTime > 0) and (1 / state.loadTime) or nil
+    local total, ready, eta = 0, 0, nil
+    if selected then
+        local fills = {}
+        for _, bar in ipairs(ui.cueBars) do
+            if valid(bar.w) and shownWidget(bar.w) then
+                local p = try(function() return bar.w.Percent end)
+                if type(p) == 'number' then fills[#fills + 1] = p end
+            end
+        end
+        total = #fills
+        if total == 0 then return '', '', '' end
+        state.known, state.total = true, total
+        for i, p in ipairs(fills) do
+            local b = state.bars[i]
+            if not b then b = {}; state.bars[i] = b end
+            if p >= 0.999 then
+                ready = ready + 1
+                b.p, b.t, b.sampleP, b.sampleT = 1, now, nil, nil
+            else
+                if not justSwitched and b.sampleP and now - b.sampleT >= 0.05 then
+                    if p > b.sampleP + 0.0005 then
+                        local r = (p - b.sampleP) / (now - b.sampleT)
+                        if r > 0.005 and r < 5 then
+                            b.rate = b.rate and (b.rate * 0.7 + r * 0.3) or r
+                            state.rate = state.rate and (state.rate * 0.7 + r * 0.3) or r
+                        end
+                    elseif p < b.sampleP - 0.01 then
+                        b.sampleP, b.sampleT = nil, nil   -- just fired: start measuring again
+                    end
+                end
+                local rate = b.rate or state.rate or fallbackRate
+                if rate and rate > 0 then
+                    local left = (1 - p) / rate
+                    eta = eta and math.min(eta, left) or left
+                end
+                b.p, b.t = p, now
+                if justSwitched or not b.sampleT or now - b.sampleT >= 0.2 or p < (b.sampleP or 0) then
+                    b.sampleP, b.sampleT = p, now
+                end
+            end
+        end
+        for j = total + 1, #state.bars do state.bars[j] = nil end
+    else
+        -- Not selected since this aircraft spawned: it can't have been fired, so it's fully
+        -- loaded ("RDY 4/4" with the count from the weapon data, or just "RDY" without it).
+        if state.total == 0 then return 'RDY', '', '' end
+        if not state.known then return cueStatus(state.total, state.total, nil) end
+        total = state.total
+        for i = 1, total do
+            local b = state.bars[i]
+            local rate = (b and b.rate) or state.rate or fallbackRate
+            local p = (b and b.p) or 1
+            if p < 0.999 and rate and rate > 0 and b and b.t and now > b.t then
+                p = math.min(1, p + rate * (now - b.t))
+            end
+            if p >= 0.999 then
+                ready = ready + 1
+            elseif rate and rate > 0 then
+                local left = (1 - p) / rate
+                eta = eta and math.min(eta, left) or left
+            end
+        end
+    end
+    return cueStatus(ready, total, eta)
+end
+
 local function updateWeaponCue(pawn)
-    if not valid(ui.cue) then return end
+    if not ui.cueRows then return end
     if #ui.cueBars == 0 then
         if ui.cueScans < 12 and frame - ui.cueScanFrame >= 120 then pcall(scanWeaponPanel) end
         if #ui.cueBars == 0 then return end
     end
     local now = try(function() return pawn:GetGameTimeSinceCreation() end) or os.clock()
 
-    -- Which weapon is selected, and its name (from the last weapon-switch message). The names
-    -- belong to this aircraft: a new one (next mission, respawn) starts without them.
+    -- Names (from the weapon-switch messages) and reload states belong to this aircraft: a new
+    -- one (next mission, respawn) starts without them.
+    -- A restarted mission can bring back an aircraft at the same address, but its clock starts
+    -- again from 0, so time going backwards counts as a new aircraft too.
     local pawnAddress = try(function() return pawn:GetAddress() end)
-    if pawnAddress ~= ui.cueNamesPawn then
+    local restarted = ui.cueLastNow ~= nil and now < ui.cueLastNow - 0.5
+    ui.cueLastNow = now
+    if pawnAddress ~= ui.cueNamesPawn or restarted then
         ui.cueNamesPawn, ui.cueNames, ui.cueLastMsg = pawnAddress, {}, nil
+        ui.cueSlots, ui.cueSelected, ui.cueEquipped, ui.cueEquipFrame = {}, nil, nil, nil
+        ui.cueNameFrame, ui.cuePanelNames, ui.cueHidden = nil, nil, nil
+        ui.cueSlotInfo = readSlotInfo(pawn)
     end
-    local slot = (ui.cueSel.sp1 and shownWidget(ui.cueSel.sp1) and 'sp1')
+    -- The weapon list can still be empty right at spawn: try again about once a second.
+    if next(ui.cueSlotInfo or {}) == nil and frame % 60 == 0 then ui.cueSlotInfo = readSlotInfo(pawn) end
+    local selected = (ui.cueSel.sp1 and shownWidget(ui.cueSel.sp1) and 'sp1')
         or (ui.cueSel.sp2 and shownWidget(ui.cueSel.sp2) and 'sp2') or 'normal'
+    local prevSelected = ui.cueSelected
+    local justSwitched = selected ~= prevSelected
+    ui.cueSelected = selected
     local msg = ui.cueMsg and try(function() return ui.cueMsg:GetText():ToString() end)
     if msg and msg ~= ui.cueLastMsg then
         ui.cueLastMsg = msg
@@ -1420,27 +1717,98 @@ local function updateWeaponCue(pawn)
             or (msg:find('MSL', 1, true) and 'normal')
         if name and which then ui.cueNames[which] = name end
     end
-    local label = ui.cueNames[slot] or (slot == 'normal' and 'MSL' or slot == 'sp1' and 'SP1' or 'SP2')
+    -- The names the game's weapon panel shows for each slot (MSL, QAAM, 4AAM) are there from the
+    -- start, so special weapons are named before they're first selected. Read every ~0.5 s; the
+    -- weapon-switch message above is the fallback.
+    if justSwitched or not ui.cueNameFrame or frame - ui.cueNameFrame >= 30 then
+        ui.cueNameFrame, ui.cuePanelNames = frame, {}
+        for slot, w in pairs(ui.cueNameWidgets or {}) do
+            local text = valid(w) and try(function() return w:GetText():ToString() end)
+            if text and text:match('^[%w%-]+$') then ui.cuePanelNames[slot] = text end
+        end
+    end
 
-    -- Out of the selected weapon (its count in the panel is 0): "<name> OUT".
-    local countWidget = ui.cueCounts[slot]
-    local count = countWidget and try(function() return countWidget:GetText():ToString() end)
-    local out = count ~= nil and tonumber(count) == 0
-    local name, status, value, timer
-    if out then
-        name, status, value, timer = label, 'OUT', '', ''
-    else
-        name, status, value, timer = barsText(label, ui.cueBars, now, 1)
+    -- With ShowAllWeapons: which special weapons this aircraft carries (checked every ~0.5 s).
+    -- A change shows / hides their rows and restacks the side on the next frame.
+    local allWeapons = cfg.ShowAllWeapons ~= 0
+    if allWeapons and (justSwitched or not ui.cueEquipFrame or frame - ui.cueEquipFrame >= 30) then
+        ui.cueEquipFrame = frame
+        local sp1, sp2 = slotEquipped(pawn, 'sp1', selected), slotEquipped(pawn, 'sp2', selected)
+        if not ui.cueEquipped or ui.cueEquipped.sp1 ~= sp1 or ui.cueEquipped.sp2 ~= sp2 then
+            ui.cueEquipped = { sp1 = sp1, sp2 = sp2 }
+            ui.visible = nil
+        end
     end
-    local text = name .. '|' .. status .. '|' .. value .. '|' .. timer
-    if text ~= ui.cueText then
-        -- Flash only when the weapon ran out while selected (fired the last one), not when
-        -- switching to one that was already empty.
-        setWarning(ui.cueFlash, out and ui.cueText ~= nil and ui.cueSlot == slot and not ui.cueOut, out, now)
-        ui.cueText, ui.cueSlot, ui.cueOut = text, slot, out
-        setRow(ui.cueParts, name, cueLine(status, value, timer))
+
+    -- OUT warning: each weapon flashes on its own when it runs out while selected (fired the last
+    -- one), not when it's first seen empty.
+    for _, row in ipairs(ui.cueRows) do
+        local slot = row.slot or selected
+        row.isOut, row.hideWhenSteady = false, false
+        if valid(row.panel) and (slot == 'normal' or not row.slot or (ui.cueEquipped and ui.cueEquipped[slot])) then
+            local state = ui.cueSlots[slot]
+            if not state then
+                state = newSlotState(ui.cueSlotInfo and ui.cueSlotInfo[slot])
+                ui.cueSlots[slot] = state
+            end
+            local info = ui.cueSlotInfo and ui.cueSlotInfo[slot]
+            if info and not state.known then   -- weapon data that arrived after the state was made
+                if state.total == 0 then state.total = info.count or 0 end
+                state.loadTime = state.loadTime or info.loadTime
+            end
+            local isSelected = slot == selected
+            -- Out of this weapon (its count in the panel is 0): "<name> OUT".
+            local countWidget = ui.cueCounts[slot]
+            local count = countWidget and try(function() return countWidget:GetText():ToString() end)
+            local out = count ~= nil and tonumber(count) == 0
+            -- Ammo going up means a restarted mission (which can keep the same aircraft, HUD and
+            -- clock) or a resupply: the weapon is fully loaded again, so forget its old reloads.
+            local ammo = tonumber(count)
+            if ammo and state.ammo and ammo > state.ammo then
+                state.bars, state.known, state.out = {}, false, nil
+                if state.flash then state.flash.start = nil end
+            end
+            if ammo then state.ammo = ammo end
+            local status, value, timer = slotStatus(state, isSelected, justSwitched, now, out)
+            -- UnselectedCount = 0: the count ("2/2") only on the selected weapon's line; the
+            -- others keep their status and reload timer.
+            if allWeapons and not isSelected and cfg.UnselectedCount == 0 and value:find('/', 1, true) then
+                value = ''
+            end
+            if out ~= state.out then
+                if out and state.out == false and isSelected then setWarning(state.flash, true, true, now) end
+                state.out = out
+            end
+            local raw = (ui.cuePanelNames and ui.cuePanelNames[slot]) or ui.cueNames[slot] or CUE_DEFAULT_NAMES[slot]
+            local name = status ~= '' and displayWeaponName(raw) or ''
+            local marker = (allWeapons and isSelected and status ~= '') and '>' or ''
+            local info = cueLine(status, value, timer)
+            local text = marker .. '|' .. name .. '|' .. info
+            if text ~= row.text then
+                row.text = text
+                setCueRow(row.parts, marker, name, info)
+            end
+            row.isOut, row.flash = status == 'OUT', state.flash
+            -- HideEmptyWeapons: an empty weapon's line goes once it isn't selected and its OUT
+            -- flash is over (the selected one stays, so "> QAAM OUT" is still seen).
+            row.hideWhenSteady = allWeapons and cfg.HideEmptyWeapons ~= 0 and out and not isSelected
+        end
     end
-    updateFlash(ui.cue, ui.cueFlash, now)
+
+    local hiddenNow = {}
+    for _, row in ipairs(ui.cueRows) do
+        local want = (row.isOut and row.flash) and flashOpacity(row.flash, now) or 1
+        if valid(row.panel) and row.opacity ~= want then
+            row.opacity = want
+            pcall(function() row.panel:SetRenderOpacity(want) end)
+        end
+        if row.hideWhenSteady and not (row.flash and row.flash.start) then hiddenNow[row.slot] = true end
+    end
+    local was = ui.cueHidden or {}
+    if was.normal ~= hiddenNow.normal or was.sp1 ~= hiddenNow.sp1 or was.sp2 ~= hiddenNow.sp2 then
+        ui.cueHidden = hiddenNow
+        ui.visible = nil   -- show / hide those lines and restack on the next frame
+    end
 end
 
 -- Flare cue: the weapon panel's two flare bars (FlarePB0/1) refill to 0.95, not 1.
@@ -1453,17 +1821,18 @@ local function updateFlareCue(pawn)
     local now = try(function() return pawn:GetGameTimeSinceCreation() end) or os.clock()
     local count = ui.flareCount and try(function() return ui.flareCount:GetText():ToString() end)
     local out = count ~= nil and tonumber(count) == 0
+    local label = displayWeaponName('FLR')
     local name, status, value, timer
     if out then
-        name, status, value, timer = 'FLR', 'OUT', '', ''
+        name, status, value, timer = label, 'OUT', '', ''
     else
-        name, status, value, timer = barsText('FLR', ui.flareBars, now, 0.95)
+        name, status, value, timer = barsText(label, ui.flareBars, now, 0.95)
     end
     local text = name .. '|' .. status .. '|' .. value .. '|' .. timer
     if text ~= ui.flareText then
         setWarning(ui.flareFlash, out and ui.flareText ~= nil and not ui.flareOut, out, now)
         ui.flareText, ui.flareOut = text, out
-        setRow(ui.flareParts, name, cueLine(status, value, timer))
+        setCueRow(ui.flareParts, '', name, cueLine(status, value, timer))
     end
 
     -- Pressing flare with none left flashes FLR OUT again. The aircraft's bActivateFlareL/R
@@ -1680,7 +2049,7 @@ pcall(function() RegisterKeyBind(Key.SUBTRACT, stepResize(-0.05)) end)
 -- this view (or switched off) leaves no gap. Re-applied only when what's shown changes.
 local STACKS = {
     { keys = { 'mach', 'aoa', 'gmeter' }, x = 'FlightDataX', y = 'FlightDataY' },
-    { keys = { 'cue', 'flare' }, x = 'WeaponsX', y = 'WeaponsY' },
+    { keys = { 'cue', 'cueSp1', 'cueSp2', 'flare' }, x = 'WeaponsX', y = 'WeaponsY' },
 }
 local function layoutStacks(shown)
     for _, stack in ipairs(STACKS) do
@@ -1717,9 +2086,14 @@ end
 
 -- ui.visible: nil = not applied yet, false = everything hidden, otherwise a string naming what's
 -- shown, so nothing is touched while it stays the same. ui.shown[key] = shown right now.
+-- The SP weapon rows (ShowAllWeapons) follow the weapon status's switch, and show only for a
+-- special weapon the aircraft carries.
+local SP_ROWS = { cueSp1 = 'sp1', cueSp2 = 'sp2' }
+
 local function hideCompass()
     if ui.visible ~= false then
         for _, item in ipairs(VIEW_ITEMS) do setPartVisible(item.key, false) end
+        for key in pairs(SP_ROWS) do setPartVisible(key, false) end
     end
     resetGMeter()
     ui.visible, ui.shown = false, {}
@@ -1735,10 +2109,26 @@ local function showCompass(mode)
         shown[item.key] = on
         parts[#parts + 1] = on and '1' or '0'
     end
+    -- Weapon lines hidden while empty (HideEmptyWeapons, see updateWeaponCue). shown.cue stays the
+    -- weapon status's own switch, so the lines keep updating; only what's on screen changes.
+    local hidden = ui.cueHidden or {}
+    for key, slot in pairs(SP_ROWS) do
+        local on = (shown.cue and ui.cueEquipped and ui.cueEquipped[slot] and not hidden[slot]) and true or false
+        shown[key] = on
+        parts[#parts + 1] = on and (key .. '1') or (key .. '0')
+    end
+    local mslLine = (shown.cue and not hidden.normal) and true or false
+    parts[#parts + 1] = mslLine and 'm1' or 'm0'
     local key = table.concat(parts) .. (placing and ('p' .. placeTarget) or '')
     if ui.visible == key then return end
-    for _, item in ipairs(VIEW_ITEMS) do setPartVisible(item.key, shown[item.key]) end
-    layoutStacks(shown)
+    for _, item in ipairs(VIEW_ITEMS) do
+        setPartVisible(item.key, (item.key == 'cue') and mslLine or shown[item.key])
+    end
+    for k in pairs(SP_ROWS) do setPartVisible(k, shown[k]) end
+    local layout = {}
+    for k, v in pairs(shown) do layout[k] = v end
+    layout.cue = mslLine
+    layoutStacks(layout)
     if not shown.gmeter and not shown.overg then resetGMeter() end
     if shown.compass and not (ui.shown and ui.shown.compass) then ui.lastHeading = nil end
     if shown.ladder and not (ui.shown and ui.shown.ladder) then ui.ladderPitch, ui.ladderRoll = nil, nil end
@@ -1748,11 +2138,12 @@ end
 -- Takes every widget this mod added out of the HUD, so the next tick builds them again with the
 -- current settings (used after a change in the Mod Settings menu).
 local function removeHud()
-    for _, key in ipairs({ 'box', 'hint', 'ladder', 'waterline', 'mach', 'aoa', 'gmeter', 'overg', 'throttle', 'vsi', 'cue', 'flare' }) do
+    for _, key in ipairs({ 'box', 'hint', 'ladder', 'waterline', 'mach', 'aoa', 'gmeter', 'overg', 'throttle', 'vsi', 'cue', 'cueSp1', 'cueSp2', 'flare' }) do
         local w = ui[key]
         if valid(w) then pcall(function() w:RemoveFromParent() end) end
         ui[key] = nil
     end
+    ui.cueRows = nil
     ui.anchor, ui.visible, ui.lastHeading, ui.ladderPitch, ui.ladderRoll = nil, nil, nil, nil, nil
     lastBuildAttempt = -1000   -- rebuild straight away, not after the usual ~2 s wait
 end
@@ -1761,7 +2152,7 @@ end
 -- views, so they stay lined up with SPEED / ALT. The sway panel's resting translation is the one
 -- it has in third-person (the screen centre, 1920 x 1080 HUD units at 16:9), where it never moves.
 -- The pitch ladder is left out: it's tied to the real horizon, not to the HUD.
-local SWAY_WIDGETS = { 'mach', 'aoa', 'gmeter', 'overg', 'throttle', 'vsi', 'cue', 'flare', 'box', 'hint' }
+local SWAY_WIDGETS = { 'mach', 'aoa', 'gmeter', 'overg', 'throttle', 'vsi', 'cue', 'cueSp1', 'cueSp2', 'flare', 'box', 'hint' }
 local function followHudSway(mode)
     local dx, dy = 0, 0
     local prefix = VIEW_PREFIX[mode]
@@ -1821,7 +2212,7 @@ local function tick()
     if ui.overg and shown.overg then updateOverG(gstate.t or os.clock()) end
     if ui.throttle then updateThrottle(pawn) end   -- always, so its timing carries across views
     if ui.vsi and shown.vsi then updateVSI(pawn) end
-    if ui.cue and shown.cue then updateWeaponCue(pawn) end
+    if ui.cueRows and shown.cue then updateWeaponCue(pawn) end
     if ui.flare and shown.flare then updateFlareCue(pawn) end
 
     if ui.ladder and shown.ladder then drawLadder(getAttitude(pawn)) end
@@ -1853,61 +2244,61 @@ end
 -- Menu field -> config.ini key. Booleans are stored as 1 / 0 in cfg.
 local MENU_FIELDS = {
     { id = 'compass', key = 'ShowCompass', section = 'navigation', type = 'boolean', label = 'Compass',
-      description = 'The heading tape above the crosshair. F9 also switches it, for the current session.' },
+      description = 'Heading tape above the crosshair. F9 toggles it for this session.' },
     { id = 'ladder', key = 'ShowLadder', section = 'navigation', type = 'boolean', label = 'Pitch ladder',
-      description = 'Horizon line and pitch rungs around the crosshair. F8 also switches it, for the current session.' },
+      description = 'Horizon and pitch rungs around the crosshair. F8 toggles it for this session.' },
     { id = 'waterline', key = 'ShowWaterline', section = 'navigation', type = 'boolean', label = 'Waterline (W)',
-      description = 'The fixed W marking where the nose points, on the pitch ladder.' },
+      description = 'Fixed W marking where the nose points.' },
     { id = 'ladder_opacity', key = 'LadderOpacity', section = 'navigation', type = 'number', label = 'Pitch ladder opacity',
       min = 0.2, max = 1, step = 0.05, control = 'slider' },
 
     { id = 'mach', key = 'ShowMach', section = 'flight', type = 'boolean', label = 'Mach number',
-      description = 'Under SPEED: speed divided by the speed of sound at your altitude (standard atmosphere).' },
+      description = 'Under SPEED. Your speed compared with the speed of sound at your altitude.' },
     { id = 'aoa', key = 'ShowAoA', section = 'flight', type = 'boolean', label = 'Angle of attack',
-      description = 'Under the Mach number: the angle between the nose and the direction of flight.' },
+      description = 'Under Mach. Angle between the nose and where you are actually flying.' },
     { id = 'aoa_label', key = 'AoALabel', section = 'flight', type = 'enum', label = 'Angle of attack label',
       choices = { { value = 'alpha', label = 'Alpha symbol' }, { value = 'aoa', label = 'AOA' } },
       toCfg = function(v) return v == 'alpha' and 1 or 0 end,
       fromCfg = function(n) return n == 1 and 'alpha' or 'aoa' end },
     { id = 'gmeter', key = 'ShowGMeter', section = 'flight', type = 'boolean', label = 'G meter',
-      description = 'Approximate: scaled for the arcade flight model, never past the ceiling set in G METER AND OVER-G. Not meant to be realistic or accurate, and not the game\'s raw G.' },
+      description = 'Approximate, scaled for the arcade flight model. Not realistic, and not the game\'s raw G.' },
     { id = 'gmeter_scale', key = 'GMeterScale', section = 'gforce', type = 'number', label = 'G meter scale',
-      description = 'How much of the game\'s turning G is shown. Higher reads more G in the same turn.',
+      description = 'Higher = more G shown for the same turn.',
       min = 0.05, max = 1, step = 0.01, control = 'slider' },
     { id = 'gmeter_knee', key = 'GMeterKnee', section = 'gforce', type = 'number', label = 'G meter exact up to',
-      description = 'Up to this G the reading follows the scale exactly; above it, it bends smoothly toward the ceiling.',
+      description = 'Exact up to this G, then bends smoothly toward the ceiling.',
       min = 3, max = 15, step = 0.1, control = 'slider' },
     { id = 'gmeter_max', key = 'GMeterMax', section = 'gforce', type = 'number', label = 'G meter ceiling',
-      description = 'The G meter never reads more than this. Keep it above "exact up to".',
+      description = 'The G meter never reads above this. Keep it above "exact up to".',
       min = 5, max = 20, step = 0.1, control = 'slider' },
     { id = 'gmeter_smoothing', key = 'GMeterSmoothing', section = 'gforce', type = 'number', label = 'G meter smoothing (seconds)',
-      description = 'Higher reads calmer but follows changes later. 0 = raw.',
+      description = 'Higher = steadier but slower. 0 = raw.',
       min = 0, max = 1, step = 0.05, control = 'slider' },
     { id = 'overg', key = 'ShowOverG', section = 'gforce', type = 'boolean', label = 'Over-G warning',
-      description = 'OVERLOAD under the crosshair when the (approximate) G meter stays at the threshold below.' },
+      description = 'OVERLOAD under the crosshair when the G meter holds the threshold.' },
     { id = 'overg_style', key = 'OverGStyle', section = 'gforce', type = 'enum', label = 'Over-G warning style',
-      description = 'Steady, flashing, or two stages: steady OVERLOAD first, then flashing (or HIGH OVERLOAD, flashing) from the second stage.',
+      description = 'Steady, flashing, or steady first and then flashing (or HIGH OVERLOAD).',
       choices = { { value = 'steady', label = 'Steady' }, { value = 'flashing', label = 'Flashing' },
                   { value = 'two_stage', label = 'Steady, then flashing' },
                   { value = 'two_stage_high', label = 'Steady, then HIGH OVERLOAD' } },
       toCfg = function(v) return ({ steady = 0, flashing = 1, two_stage = 2, two_stage_high = 3 })[v] or 3 end,
       fromCfg = function(n) return ({ [0] = 'steady', [1] = 'flashing', [2] = 'two_stage' })[n] or 'two_stage_high' end },
     { id = 'overg_threshold', key = 'OverGThreshold', section = 'gforce', type = 'number', label = 'Over-G warning from (G)',
-      description = 'The G at which OVERLOAD appears. Must be below the G meter ceiling to ever show.',
+      description = 'G at which OVERLOAD appears. Keep it below the ceiling.',
       min = 3, max = 19.5, step = 0.1, control = 'slider' },
     { id = 'overg_hold', key = 'OverGHoldSeconds', section = 'gforce', type = 'number', label = 'Over-G warning after (seconds)',
-      description = 'How long the G has to stay at or above it first, so quick spikes don\'t set it off. 0 = straight away.',
+      description = 'How long the G must stay there first. 0 = at once.',
       min = 0, max = 5, step = 0.1, control = 'slider' },
     { id = 'overg_severe', key = 'OverGSevere', section = 'gforce', type = 'number', label = 'Second stage from (G)',
-      description = 'Two-stage styles: the G at which the warning starts flashing / turns into HIGH OVERLOAD.',
+      description = 'Two-stage styles. G at which it flashes / turns into HIGH OVERLOAD.',
       min = 3, max = 19.5, step = 0.1, control = 'slider' },
     { id = 'overg_severe_hold', key = 'OverGSevereHoldSeconds', section = 'gforce', type = 'number', label = 'Second stage after (seconds)',
-      description = 'How long the G has to stay at or above the second stage first. 0 = straight away.',
+      description = 'How long the G must stay there first. 0 = at once.',
       min = 0, max = 5, step = 0.1, control = 'slider' },
     { id = 'overg_flash_rate', key = 'OverGFlashRate', section = 'gforce', type = 'number', label = 'Over-G flashes per second',
       min = 0.5, max = 8, step = 0.1, control = 'slider' },
     { id = 'vsi', key = 'ShowVSI', section = 'flight', type = 'boolean', label = 'Vertical speed',
-      description = 'Above ALT: how fast you are climbing (+) or sinking (-).' },
+      description = 'Above ALT. Climbing (+) or sinking (-).' },
     { id = 'vsi_units', key = 'VSIUnits', section = 'flight', type = 'enum', label = 'Vertical speed units',
       choices = { { value = 'mps', label = 'm/s' }, { value = 'fpm', label = 'ft/min' } },
       toCfg = function(v) return v == 'fpm' and 1 or 0 end,
@@ -1918,13 +2309,23 @@ local MENU_FIELDS = {
       min = 20, max = 60, step = 1 },
 
     { id = 'weapon_cue', key = 'ShowWeaponCue', section = 'weapons', type = 'boolean', label = 'Weapon status',
-      description = 'Under ALT: the selected weapon, RDY / RLD with the reload time, or OUT.' },
+      description = 'Under ALT. RDY / RLD with the reload time, or OUT.' },
+    { id = 'all_weapons', key = 'ShowAllWeapons', section = 'weapons', type = 'boolean', label = 'Show all weapons',
+      description = '[ON] MSL and each special weapon on its own line, > on the selected one. [OFF] Selected weapon only.' },
+    { id = 'unselected_count', key = 'UnselectedCount', section = 'weapons', type = 'boolean', label = 'Count on unselected weapons',
+      description = 'Needs Show all weapons. [ON] Every line shows its count. [OFF] Only the selected weapon.' },
+    { id = 'hide_empty', key = 'HideEmptyWeapons', section = 'weapons', type = 'boolean', label = 'Hide empty weapons',
+      description = 'Needs Show all weapons. [ON] Empty weapons disappear when not selected. [OFF] They show OUT.' },
+    { id = 'reload_count', key = 'ReloadCount', section = 'weapons', type = 'boolean', label = 'Count while reloading',
+      description = '[ON] RLD 0/2 12.4   [OFF] RLD 12.4' },
+    { id = 'custom_names', key = 'CustomWeaponNames', section = 'weapons', type = 'boolean', label = 'Custom weapon names',
+      description = '[ON] Your names from [WeaponNames] in config.ini. [OFF] The game\'s names.' },
     { id = 'flare_cue', key = 'ShowFlareCue', section = 'weapons', type = 'boolean', label = 'Flare status',
-      description = 'Under the weapon status: FLR RDY / RLD with the reload time, or OUT.' },
+      description = 'Under the weapons. RDY / RLD with the reload time, or OUT.' },
     { id = 'weapon_size', key = 'WeaponCueSize', section = 'weapons', type = 'integer', label = 'Weapon text size',
       min = 20, max = 60, step = 1 },
     { id = 'flash_seconds', key = 'FlashSeconds', section = 'weapons', type = 'number', label = 'OUT warning flash (seconds)',
-      description = 'How long OUT flashes when you run out. 0 = no flashing.', min = 0, max = 10, step = 0.1, control = 'slider' },
+      description = 'How long OUT flashes. 0 = no flashing.', min = 0, max = 10, step = 0.1, control = 'slider' },
 
 }
 
@@ -1937,13 +2338,13 @@ for _, view in ipairs({
         MENU_FIELDS[#MENU_FIELDS + 1] = {
             id = view.id .. '_' .. item.key, key = view.prefix .. item.name, section = view.id,
             type = 'boolean', label = item.label,
-            description = 'Show it in the ' .. view.name .. ' too. It also has to be switched on in its own section.',
+            description = 'Also show it in the ' .. view.name .. '. It must be on in its own section too.',
         }
     end
     MENU_FIELDS[#MENU_FIELDS + 1] = {
         id = view.id .. '_sway', key = view.prefix .. 'Sway', section = view.id, type = 'boolean',
         label = 'Sway with the HUD',
-        description = 'The game sways its HUD with the camera in the ' .. view.name .. '. On: what this mod shows there sways with SPEED / ALT. Off: it stays still.',
+        description = '[ON] Sways with SPEED / ALT, like the game\'s HUD. [OFF] Stays still.',
     }
 end
 
@@ -2043,4 +2444,4 @@ do
     if not ok then log('Mod Settings integration failed: ' .. tostring(err)) end
 end
 
-log(string.format('Ready v1.3.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))
+log(string.format('Ready v1.4.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))

@@ -25,6 +25,9 @@ cockpit and first-person views too.
   adjustable, and F7 moves it.
 - **Weapon and flare status** under ALT, read from the game's weapon panel: `MSL RDY 2/2`,
   `QAAM RLD 4.1`, `FLR RDY 1/2 12.4`, `LACM OUT`. OUT flashes when you use the last one.
+  Optionally all weapons at once (`> MSL RDY 2/2`, `QAAM RDY 2/2`, `4AAM RLD 8.5`), each with its
+  real name, count and reload timer from the start of the mission, and your own weapon names
+  (see [Custom weapon names](#custom-weapon-names)).
 - **Everything can be switched on or off**, in `config.ini` or in-game with the
   [Simple Mod Settings](#in-game-settings-menu-optional-highly-recommended) menu (optional, but
   highly recommended). Lines that are switched off leave no gap: the rest move up.
@@ -141,7 +144,7 @@ menu and the pause menu, in six sections:
 | Compass and pitch ladder | Compass, pitch ladder, "W" marker, ladder opacity |
 | Flight data | Mach, angle of attack (and α or "AOA" label), G meter, vertical speed and its units, A/B, text size |
 | G meter and over-G | G meter scale, "exact up to", ceiling and smoothing; over-G warning on / off, style, both thresholds and hold times, flash speed |
-| Weapons | Weapon status, flare status, text size, how long OUT flashes |
+| Weapons | Weapon status, show all weapons, count on unselected weapons, hide empty weapons, count while reloading, custom weapon names, flare status, text size, how long OUT flashes |
 | Cockpit view | Each part on or off in the cockpit view, and whether it sways with the HUD |
 | First-person view | The same for the first-person (HUD only) view |
 
@@ -213,6 +216,12 @@ Restart the game after editing `config.ini` by hand. Each line is explained in t
 | `ShowVSI` / `VSIUnits` | 1 / 0 | Vertical speed above ALT; 0 = m/s, 1 = ft/min. |
 | `ShowThrottle` | 1 | The A/B light above SPEED. |
 | `ShowWeaponCue` / `ShowFlareCue` | 1 / 1 | Weapon and flare status under ALT. |
+| `ShowAllWeapons` | 0 | 1 = MSL and each special weapon the aircraft carries on its own line, `>` on the selected one; each keeps counting down its reload while another is selected. 0 = the selected weapon only. |
+| `UnselectedCount` | 1 | With ShowAllWeapons: 1 = every line shows its count, 0 = only the selected weapon's line. |
+| `HideEmptyWeapons` | 0 | With ShowAllWeapons: 1 = an empty weapon's line disappears once it isn't selected (after its OUT warning). |
+| `ReloadCount` | 0 | 1 = `RLD 0/2 3.2` (the count stays while reloading), 0 = `RLD 3.2`. Also for flares. |
+| `CustomWeaponNames` | 1 | 1 = use your names from `[WeaponNames]`, 0 = the game's names. |
+| `CueInfoX` / `CueMarkerWidth` | 162 / 40 | Where the status starts, right of the name / how far the names move right for the `>` (with ShowAllWeapons). |
 | `AoALabel` | 1 | 1 = "α", 0 = "AOA". |
 | `SideLabelAlign` | 1 | 1 = the M / α / G labels centred on one column, 0 = right-aligned. |
 | `GMeterSize` / `WeaponCueSize` | 36 / 36 | Text size of the flight data / of the weapon and flare status. |
@@ -221,6 +230,24 @@ Restart the game after editing `config.ini` by hand. Each line is explained in t
 | `LineSpacing` | 60 | From one line to the next, both sides. |
 | `FlashSeconds` / `FlashRate` | 3 / 3 | How long OUT flashes, and how fast. FlashSeconds = 0 turns it off. |
 | `AfterburnerOnDelay` / `AfterburnerOffDelay` | 2.7 / 1.5 | A/B timing in the cockpit and first-person views (see the notes). |
+
+### Custom weapon names
+
+The `[WeaponNames]` section at the end of `config.ini` sets your own names for the weapon and
+flare lines: on the left the name the HUD shows, on the right yours. Remove the `;` in front of
+an example, or add your own lines, then restart the game:
+
+```ini
+[WeaponNames]
+QAAM = 9M
+4AAM = 120D
+FLR = CM
+```
+
+One list covers every aircraft: a name only shows when that weapon is on the aircraft. Capitals
+don't matter on the left. Keep names to about 4 letters, or raise `CueInfoX`. "Custom weapon
+names" in the menu (or `CustomWeaponNames = 0`) switches back to the game's names. Your names are
+kept across updates like the other settings.
 
 ### G meter and over-G warning
 
@@ -283,7 +310,7 @@ your aircraft moves in the game, which isn't always how a real aircraft would fl
    | What the log says | What it means | What to do |
    |---|---|---|
    | No `[AC8Compass]` lines at all | UE4SS didn't load the mod | Check that `enabled.txt` is in `ue4ss\Mods\AC8Compass\`, or that the mod is switched on in ACE8 Mod Launcher. |
-   | `Ready v1.3.0 ...` but no `Compass built` | The mod is running but hasn't found the flight HUD | Start a mission and fly for a few seconds. If it still doesn't appear, a game update may have changed the HUD. |
+   | `Ready v1.4.0 ...` but no `Compass built` | The mod is running but hasn't found the flight HUD | Start a mission and fly for a few seconds. If it still doesn't appear, a game update may have changed the HUD. |
    | `HUD root panel not found` | The game's HUD layout is different from the tested version | Most likely a game update. Please report it. |
    | `Mod Settings integration failed: ...` | Simple Mod Settings is installed but couldn't connect | The mod still works from `config.ini`. Please report it, with the line. |
    | `Error: ...` | Something went wrong | Please report it, with the error line. |
@@ -318,6 +345,13 @@ and the weapon panel are looked up once and cached rather than searched for ever
 
 ## Changelog
 
+- **1.4.0:** Show all weapons (optional): MSL and each special weapon on its own line, with `>`
+  on the selected one, real names and launcher counts from the start of the mission, and reload
+  timers that keep counting while another weapon is selected (based on work by Beaglerush).
+  New options: count on unselected weapons, hide empty weapons, count while reloading
+  (`RLD 0/2 3.2`), and custom weapon names in `config.ini`, switchable in the menu. Each weapon's
+  OUT flashes on its own. Reload timers reset when a mission is restarted. Shorter menu
+  descriptions with [ON] / [OFF].
 - **1.3.0:** Your settings now survive updates: they're also kept in the game's save folder and
   written back into a fresh `config.ini`. New over-G warning under the crosshair (`OVERLOAD`,
   then a flashing `HIGH OVERLOAD`; suggested by MasterMiller84 on Nexus), with four styles, adjustable thresholds and hold times, and
@@ -339,6 +373,7 @@ and the weapon panel are looked up once and cached rather than searched for ever
 - Mod by **09ball**
 - Pitch ladder idea: **MidnightRider00**
 - Over-G/Overload warning idea: **MasterMiller84**
+- Show all weapons, reload timers for unselected weapons and custom weapon names: based on work by **Beaglerush**
 - Optional settings menu: **[Simple Mod Settings](https://www.nexusmods.com/acecombat8wingsoftheve/mods/165)** (AC8ModSettings) by **neuclyd**, a separate mod on Nexus Mods
 - Thanks to [ACE8 Mod Launcher and Loader](https://www.nexusmods.com/acecombat8wingsoftheve/mods/64) by **NotalieNNA** for making installing and updating mods easy
 - Built with [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS)
