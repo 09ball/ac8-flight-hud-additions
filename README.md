@@ -33,8 +33,10 @@ Formerly **Third-Person Flight HUD** and **Third-Person HUD Compass**.
 | **Vertical speed (VS)** | Above ALT. Rate of climb or descent, in m/s or ft/min. | |
 | **Over-G warning** | Below the crosshair: `OVERLOAD 9G` during a hard pull, then a flashing `HIGH OVERLOAD 11G` if you pull harder. | F7 to move |
 | **Weapon and flare status** | Below ALT, from the game's weapon panel: `MSL RDY 2/2`, `QAAM RLD 4.1`, `FLR RDY 1/2 12.4`, `LACM OUT`. OUT flashes when you fire the last one. | |
-| **All weapons at once** (optional) | MSL and each special weapon on its own line, with `>` on the selected weapon. Each line shows its count and reload timer from the start of the mission. | |
+| **All weapons at once** (optional) | MSL and each special weapon on its own line, with `>` on the selected weapon. Each line shows its count and reload timer from the start of the mission. Has its own switch for each view. | |
 | **Custom weapon names** (optional) | Your own names for the weapon lines, for example `9M` for QAAM. | |
+| **Weapon display options** (optional) | Hide salvo counts such as `2/2`, hide reload timers, or hide the flare count. | |
+| **Enhanced Cockpit HUD support** (optional) | With [Enhanced Cockpit HUD](https://www.nexusmods.com/acecombat8wingsoftheve/mods/198) installed, the cockpit flight data sits inside the visor and stays on screen while you look around. | |
 
 Also:
 
@@ -63,11 +65,15 @@ screenshots, every part is turned on for that view (see [Camera views](#camera-v
 | ACE COMBAT 8, PC (Steam) | 1.1.2.0, Steam build 26581806 |
 | [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) for ACE COMBAT 8 | v3.0.1 |
 | Optional: [Simple Mod Settings](https://www.nexusmods.com/acecombat8wingsoftheve/mods/165) (AC8ModSettings) | 0.11.0 |
+| Optional: [Enhanced Cockpit HUD](https://www.nexusmods.com/acecombat8wingsoftheve/mods/198) (AC8EnhancedHUD) | 0.11.0 |
 
 Game updates can change the HUD and stop the mod from working.
 
 Simple Mod Settings gives you an in-game menu for the main settings. Changes apply immediately.
 Without it, all settings are in `config.ini`.
+
+Enhanced Cockpit HUD is a separate mod with extra cockpit layout options. This mod detects it
+when installed and adapts to its cockpit visor layout and look-around. It is not required.
 
 ## Installation
 
@@ -113,7 +119,7 @@ All keys work during a mission.
 |---|---|
 | **F9** | Show or hide the heading tape |
 | **F8** | Show or hide the pitch ladder |
-| **F7** | Placement mode. 1st press: move the heading tape. 2nd press: move the over-G warning (it shows as a preview). 3rd press: save both. |
+| **F7** | Placement mode: 1st press moves the heading tape. Each next press moves the over-G warning (in the forward cockpit with Enhanced Cockpit HUD and in the first-person view, that view's own copy) and, with Enhanced Cockpit HUD in the forward cockpit, the cockpit A/B box. The next press saves. |
 | **Hold T / G** | Placement mode: move up / down |
 | **Hold F / H** | Placement mode: move left / right |
 | **Hold + / -** | Placement mode: bigger / smaller |
@@ -121,9 +127,10 @@ All keys work during a mission.
 
 - T, F, G, H, + / - and R do nothing outside placement mode.
 - If the heading tape is hidden, F7 shows it again.
-- If the over-G warning is off, F7 saves after the heading tape.
-- The pitch ladder always stays on the crosshair. The flight data always stays next to SPEED and
-  ALT.
+- If the over-G warning is off, F7 skips that step.
+- The pitch ladder always stays on the crosshair. The flight data stays next to SPEED and ALT;
+  with Enhanced Cockpit HUD, the cockpit layout sits inside the visor (see
+  [Camera views](#camera-views)).
 - Without Simple Mod Settings, F8 and F9 save your choice in `config.ini`. With Simple Mod
   Settings, the menu keeps your choice, and F8 and F9 change it only until you quit the game.
 
@@ -138,17 +145,19 @@ immediately, also during a mission.
 | Section | Settings |
 |---|---|
 | Compass and pitch ladder | Heading tape, pitch ladder, "W" waterline symbol, ladder opacity |
-| Flight data | Mach, angle of attack (label α or AOA), G load, vertical speed and its unit, A/B, text size |
+| Flight data | Mach, angle of attack (label α or AOA), G load, vertical speed and its unit, A/B, text size, side column scale |
 | G meter and over-G | G meter scale, exact range, ceiling and smoothing. Over-G warning on or off, style, both thresholds and hold times, flash speed |
-| Weapons | Weapon status, all weapons at once, count on unselected weapons, hide empty weapons, count during reload, custom weapon names, flare status, text size, OUT flash time |
-| Cockpit view | Each part on or off in the cockpit view, and HUD sway |
-| First-person view | The same for the first-person (HUD only) view |
+| Weapons | Weapon status, salvo counts, reload timers, flare count, all weapons at once, count on unselected weapons, hide empty weapons, count during reload, custom weapon names, flare status, text size, OUT flash time |
+| Cockpit view | Each part on or off in the cockpit view, show all weapons, HUD sway |
+| First-person view | The same for the first-person (HUD only) view, including show all weapons |
+| Enhanced Cockpit HUD | Only shown when Enhanced Cockpit HUD is installed: cockpit flight data position, group spacing and flight row spacing; flight data while looking around in the cockpit and first-person views, with their look-around group spacing and vertical shift |
 
 - Numbers change in steps of 0.1 or less (G meter scale: 0.01). Text sizes change in steps of 1.
 - The menu saves its own choices (in its `Overrides` folder). They have priority over the same
   lines in `config.ini`.
 - Positions and sizes from F7 stay in `config.ini`.
-- Simple Mod Settings is a separate mod by another author. It is not in this download.
+- Simple Mod Settings and Enhanced Cockpit HUD are separate mods by another author. They are not
+  in this download.
 
 ### Settings in `config.ini`
 
@@ -198,17 +207,24 @@ file. Restart the game after you edit the file.
 | `ShowThrottle` | 1 | The A/B light above SPEED. |
 | `AoALabel` | 1 | 1 = "α", 0 = "AOA". |
 | `SideLabelAlign` | 1 | 1 = the M, α and G labels in one centred column, 0 = aligned right. |
+| `HudScale` | 0 | Size of the side columns and A/B outside the forward cockpit: 0 = follow the scale of SPEED and ALT (including Enhanced Cockpit HUD's readout size), otherwise a fixed scale such as 0.6. |
 | `ShowWeaponCue` / `ShowFlareCue` | 1 / 1 | Weapon status and flare status below ALT. |
-| `ShowAllWeapons` | 0 | 1 = MSL and each special weapon on its own line, with `>` on the selected weapon. Each line continues its reload while another weapon is selected. 0 = the selected weapon only. |
-| `UnselectedCount` | 1 | With ShowAllWeapons: 1 = all lines show their count, 0 = only the selected weapon shows its count. |
-| `HideEmptyWeapons` | 0 | With ShowAllWeapons: 1 = the line of an empty weapon goes away when you select a different weapon (after its OUT warning). |
+| `ShowWeaponCount` | 1 | 0 hides weapon salvo counts such as `2/2` while keeping RDY / RLD status and timers. |
+| `ShowReloadTimer` | 1 | 0 hides reload countdowns while keeping RDY / RLD status and counts. |
+| `ShowFlareCount` | 1 | 0 hides only the FLR salvo count while keeping its status and timer. |
+| `ShowAllWeapons` | 0 | Third-person view: 1 = MSL and each special weapon on its own line, with `>` on the selected weapon. 0 = selected weapon only. The cockpit and first-person views have separate switches: `CockpitAllWeapons` and `FirstPersonAllWeapons` (both default 0). |
+| `UnselectedCount` | 1 | With Show all weapons: 1 = all lines show their count, 0 = only the selected weapon shows its count. |
+| `HideEmptyWeapons` | 0 | With Show all weapons: 1 = the line of an empty weapon goes away when you select a different weapon (after its OUT warning). |
 | `ReloadCount` | 0 | 1 = `RLD 0/2 3.2` (the count stays during reload), 0 = `RLD 3.2`. This also applies to flares. |
 | `CustomWeaponNames` | 1 | 1 = use your names from `[WeaponNames]`, 0 = use the game's names. |
-| `CueInfoX` / `CueMarkerWidth` | 162 / 40 | Where the status starts, right of the name / how far the names move right for the `>` (with ShowAllWeapons). |
+| `CueInfoX` / `CueMarkerWidth` | 162 / 40 | Where the status starts, right of the name / how far the names move right for the `>` (with Show all weapons). |
 | `GMeterSize` / `WeaponCueSize` | 36 / 36 | Text size of the flight data / of the weapon and flare status. |
 | `FlightDataX` / `FlightDataY` | -532 / 1125 | Where the lines next to SPEED end (the tip of the SPEED box) / the top of the first line. |
 | `WeaponsX` / `WeaponsY` | 532 / 1125 | Where the lines next to ALT start (the tip of the ALT box) / the top of the first line. |
 | `LineSpacing` | 60 | Distance from one line to the next, on both sides. |
+| `BottomHudY` | 1200 | With Enhanced Cockpit HUD: vertical position of the cockpit flight data inside the visor. Higher moves it down, lower moves it up. |
+| `BottomGroupGap` | 410 | With Enhanced Cockpit HUD: horizontal distance between the flight data group and the VS / weapons group in the cockpit visor. |
+| `FlightLineSpacing` | 60 | With Enhanced Cockpit HUD: vertical gap between the Mach, angle of attack and G rows in the cockpit visor. |
 | `FlashSeconds` / `FlashRate` | 3 / 3 | How long OUT flashes, and how fast. FlashSeconds = 0 turns off the flash. |
 | `AfterburnerOnDelay` / `AfterburnerOffDelay` | 2.7 / 1.5 | A/B timing in the cockpit view and the first-person view. The game does not report the afterburner in these views, so A/B comes on after you hold the accelerate button this long, and goes off this long after you release it. In the third-person view, A/B is exact. |
 
@@ -228,11 +244,30 @@ file. Restart the game after you edit the file.
 | `OverGStyle` | 3 | 0 = steady, 1 = flashing, 2 = steady then flashing, 3 = steady then a flashing `HIGH OVERLOAD`. |
 | `OverGSevere` / `OverGSevereHoldSeconds` | 11 / 0 | The second stage (styles 2 and 3): from this G, for this time. |
 | `OverGFlashRate` | 3 | Flashes per second. |
-| `OverGPosX` / `OverGPosY` / `OverGScale` | 0 / 1480 / 1 | Centre of the text (from the screen centre / from the top, in HUD units) and size. Use F7 to set it in the game. |
+| `OverGPosX` / `OverGPosY` / `OverGScale` | 0 / 1480 / 1 | Centre of the text (from the screen centre / from the top, in HUD units) and size. Used in third-person, and as the fallback in the other views. Use F7 to set it in the game. |
+| `CockpitOverGPosX` / `CockpitOverGPosY` / `CockpitOverGScale` | 0 / 1618 / 1 | Position and size of the over-G warning in the forward cockpit when Enhanced Cockpit HUD is installed. F7 places it there. |
+| `FirstPersonOverGPosX` / `FirstPersonOverGPosY` / `FirstPersonOverGScale` | 0 / 1480 / 1 | Position and size of the over-G warning in the forward first-person view. F7 places it there. |
+| `CockpitThrottlePosX` / `CockpitThrottlePosY` / `CockpitThrottleScale` | 53 / 922 / 1 | Position and size of the A/B box in the forward cockpit when Enhanced Cockpit HUD is installed. F7 places it there. |
 | `OverGSize` | 40 | Base text size. |
 
 The warning uses the same approximate G as the G meter. Thus a threshold at or above `GMeterMax`
 never triggers. The warning goes away 0.3 G below its threshold, so it does not flicker.
+
+</details>
+
+<details>
+<summary><b>Enhanced Cockpit HUD (optional)</b></summary>
+
+These settings only take effect when [Enhanced Cockpit HUD](https://www.nexusmods.com/acecombat8wingsoftheve/mods/198) is installed. Its menu section only appears when the mod is detected.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `CockpitLookAround` | 1 | 1 = keep the cockpit flight data on screen while looking around, when Enhanced Cockpit HUD moves SPEED / ALT to the screen. 0 = show it on the cockpit HUD only. |
+| `LookAroundOffsetX` / `LookAroundOffsetY` | 380 / 0 | Extra spacing and vertical shift for the cockpit look-around copy only. Positive X moves the flight group left and the VS / weapons group right (380 clears the screen-fixed SPEED / ALT); positive Y moves down. |
+| `FirstPersonLookAround` | 1 | 1 = keep the first-person flight data on screen while looking around. 0 = hide it while looking around. |
+| `FirstPersonLookAroundOffsetX` / `FirstPersonLookAroundOffsetY` | 0 / 0 | Extra spacing and vertical shift for the first-person look-around copy only. |
+
+The cockpit visor layout settings (`BottomHudY`, `BottomGroupGap`, `FlightLineSpacing`) are listed under Flight data and weapons above.
 
 </details>
 
@@ -288,8 +323,14 @@ and so on). In each view, the lines that show stay together without gaps.
 | `CockpitVSI` | `FirstPersonVSI` | 0 | Vertical speed |
 | `CockpitAB` | `FirstPersonAB` | 0 | A/B |
 | `CockpitWeapons` | `FirstPersonWeapons` | 0 | Weapon status |
+| `CockpitAllWeapons` | `FirstPersonAllWeapons` | 0 | Show all weapons (each view has its own switch; `ShowAllWeapons` is for third-person) |
 | `CockpitFlares` | `FirstPersonFlares` | 0 | Flare status |
+| `CockpitLookAround` | `FirstPersonLookAround` | 1 | With Enhanced Cockpit HUD: keep the flight data on screen while looking around (see the Enhanced Cockpit HUD settings above) |
 | `CockpitSway` | `FirstPersonSway` | 1 | In these views, the game's HUD sways with the camera. 1 = the mod's parts sway with SPEED and ALT, 0 = they stay still. The pitch ladder always follows the real horizon, so it never sways. |
+
+With Enhanced Cockpit HUD installed, the cockpit flight data uses the two-group visor layout
+inside the glass (`BottomHudY`, `BottomGroupGap`, `FlightLineSpacing`). Without it, the cockpit
+keeps the classic side columns next to SPEED and ALT.
 
 ## About the flight data
 
@@ -344,6 +385,10 @@ copy the game's weapon panel (its reload bars, selection markers and counters). 
 counts and reload times come from the aircraft's weapon data. In the cockpit view and the
 first-person view, the parts copy the offset of the panel with SPEED and ALT, so they sway with it.
 
+When Enhanced Cockpit HUD is installed, the mod follows its visor layout for the cockpit, scales
+the side columns with SPEED and ALT, and keeps a screen-fixed copy of the flight data while
+looking around as the stock readouts move to the screen.
+
 In this game, the object search of UE4SS must scan all objects in memory. Thus the mod finds the
 player controller and the weapon panel once and keeps them, and does not search each frame.
 
@@ -368,6 +413,12 @@ An update brings a new `config.ini`. From 1.3.0, the mod keeps your settings:
 - Simple Mod Settings keeps the choices that you made in its menu.
 - An update always replaces `main.lua`. If you changed it, keep a copy.
 
+> [!NOTE]
+> **Updating from 1.4.0:** **Show all weapons** now has its own switch for each view. Your
+> third-person choice is kept, but the cockpit and first-person views start with it off. To use
+> it there again, turn on **Show all weapons** in the **Cockpit view** or **First-person view**
+> menu section, or set `CockpitAllWeapons = 1` / `FirstPersonAllWeapons = 1` in `config.ini`.
+
 > [!IMPORTANT]
 > **Updating from 1.2.0 or earlier:** these versions did not keep a backup. Thus this update
 > brings the default `config.ini`. Write down your changed values before you update, then set
@@ -384,7 +435,7 @@ An update brings a new `config.ini`. From 1.3.0, the mod keeps your settings:
    | The log shows | Cause | What to do |
    |---|---|---|
    | No `[AC8Compass]` lines | UE4SS did not load the mod. | Make sure that `enabled.txt` is in `ue4ss\Mods\AC8Compass\`, or that the mod is on in ACE8 Mod Launcher. |
-   | `Ready v1.4.0 ...` but no `Compass built` | The mod runs, but it did not find the flight HUD. | Start a mission and fly for some seconds. If nothing shows, a game update possibly changed the HUD. |
+   | `Ready v1.5.0 ...` but no `Compass built` | The mod runs, but it did not find the flight HUD. | Start a mission and fly for some seconds. If nothing shows, a game update possibly changed the HUD. |
    | `HUD root panel not found` | The HUD layout is different from the tested version, probably because of a game update. | Report the problem. |
    | `Mod Settings integration failed: ...` | Simple Mod Settings is installed, but the connection failed. | The mod continues to work from `config.ini`. Report the problem with this line. |
    | `Error: ...` | An error occurred. | Report the problem with the error line. |
@@ -402,11 +453,35 @@ An update brings a new `config.ini`. From 1.3.0, the mod keeps your settings:
 - Pitch ladder idea: **MidnightRider00**
 - Over-G/Overload warning idea: **MasterMiller84**
 - Show all weapons, reload timers for unselected weapons and custom weapon names: adapted from **Beaglerush**'s modified version of this mod
+- Enhanced Cockpit HUD compatibility idea: **LiquidGaga** and **FantomKnight**
 - Optional settings menu: **[Simple Mod Settings](https://www.nexusmods.com/acecombat8wingsoftheve/mods/165)** (AC8ModSettings) by **neuclyd**, a separate mod on Nexus Mods
+- Optional cockpit layout and look-around support: **[Enhanced Cockpit HUD](https://www.nexusmods.com/acecombat8wingsoftheve/mods/198)** (AC8EnhancedHUD) by **neuclyd**, a separate mod on Nexus Mods
 - Thanks to [ACE8 Mod Launcher and Loader](https://www.nexusmods.com/acecombat8wingsoftheve/mods/64) by **NotalieNNA** for making installing and updating mods easy
 - Built with [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS)
 
 ## Changelog
+
+**1.5.0**
+
+- **Enhanced Cockpit HUD support** (optional): with
+  [Enhanced Cockpit HUD](https://www.nexusmods.com/acecombat8wingsoftheve/mods/198) installed,
+  the cockpit flight data sits in two groups inside the visor. Position, group spacing and
+  flight row spacing are adjustable in a new **Enhanced Cockpit HUD** menu section. Thanks to
+  **LiquidGaga** and **FantomKnight** for the suggestion!
+- **Flight data while looking around:** when Enhanced Cockpit HUD moves SPEED / ALT to the screen
+  in the cockpit or first-person view, the mod's flight data stays on screen too. Spacing and
+  vertical shift for the look-around copy are adjustable, and it can be turned off.
+- **Separate placements:** the over-G warning can be placed separately in the forward cockpit
+  (with Enhanced Cockpit HUD) and first-person view, and the cockpit A/B box can be placed in the
+  visor with Enhanced Cockpit HUD. F7 steps through them in each view.
+- **Weapon display options:** show or hide salvo counts, reload timers, and the flare count.
+- **Show all weapons per view:** third-person, cockpit and first-person each have their own
+  switch. Cockpit and first-person start with it off.
+- **Side column scale:** flight data and weapons follow the HUD scale of SPEED / ALT (for
+  example Enhanced Cockpit HUD's readout size); `HudScale` sets a fixed scale instead.
+
+<details>
+<summary><b>Earlier versions</b></summary>
 
 **1.4.0**
 
@@ -419,9 +494,6 @@ An update brings a new `config.ini`. From 1.3.0, the mod keeps your settings:
 - The OUT warning of each weapon flashes separately.
 - Reload timers reset when you restart a mission.
 - Shorter menu descriptions with [ON] / [OFF].
-
-<details>
-<summary><b>Earlier versions</b></summary>
 
 **1.3.0**
 

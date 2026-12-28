@@ -1,5 +1,5 @@
 --[[
-    Flight HUD Additions for ACE COMBAT 8 (formerly Third-Person Flight HUD)     v1.4.0
+    Flight HUD Additions for ACE COMBAT 8 (formerly Third-Person Flight HUD)     v1.5.0
     A UE4SS Lua mod.
 
     Adds a sliding heading tape to the flight HUD:
@@ -30,6 +30,23 @@ local CONFIG   = MOD_DIR .. '../config.ini'
 
 local function log(msg) print('[' .. MOD_NAME .. '] ' .. msg .. '\n') end
 
+-- Detect AC8EnhancedHUD (enabled.txt or mods.txt); runtime look-around detection can also enable it.
+local function detectEnhancedHud()
+    local enabled = io.open(MOD_DIR .. '../../AC8EnhancedHUD/enabled.txt', 'r')
+    if enabled then enabled:close(); return true end
+    local mods = io.open(MOD_DIR .. '../../mods.txt', 'r')
+    if mods then
+        local text = mods:read('*a')
+        mods:close()
+        for line in text:gmatch('[^\r\n]+') do
+            if line:match('^%s*AC8EnhancedHUD%s*:%s*1%s*$') then return true end
+        end
+    end
+    return false
+end
+local enhancedHudActive = detectEnhancedHud()
+log('Enhanced HUD: ' .. (enhancedHudActive and 'detected (cockpit visor layout enabled)' or 'not detected (classic cockpit side columns)'))
+
 -- UMG ESlateVisibility values
 local VIS_COLLAPSED = 1
 local VIS_HIT_TEST_INVISIBLE = 3
@@ -59,9 +76,16 @@ local cfg = {
     -- game's HUD sway there, like SPEED / ALT.
     CockpitCompass = 0, CockpitLadder = 0, CockpitMach = 0, CockpitAoA = 0, CockpitGMeter = 0, CockpitOverG = 0,
     CockpitVSI = 0, CockpitAB = 0, CockpitWeapons = 0, CockpitFlares = 0, CockpitSway = 1,
+    CockpitAllWeapons = 0,
+    CockpitLookAround = 1, -- 1 = keep cockpit flight data on screen while looking around (when the stock readouts move to the screen)
+    LookAroundOffsetX = 380, -- cockpit look-around flight data: extra gap in HUD units (+ moves the left and right groups apart)
+    LookAroundOffsetY = 0,  -- ...and up (-) / down (+) in HUD units
+    FirstPersonLookAround = 1, -- 1 = keep first-person flight data screen-fixed while looking around (when the stock readouts move to the screen)
+    FirstPersonLookAroundOffsetX = 0, -- first-person look-around flight data: extra gap in HUD units
+    FirstPersonLookAroundOffsetY = 0, -- ...and up (-) / down (+) in HUD units
     FirstPersonCompass = 0, FirstPersonLadder = 0, FirstPersonMach = 0, FirstPersonAoA = 0,
     FirstPersonGMeter = 0, FirstPersonOverG = 0, FirstPersonVSI = 0, FirstPersonAB = 0, FirstPersonWeapons = 0,
-    FirstPersonFlares = 0, FirstPersonSway = 1,
+    FirstPersonFlares = 0, FirstPersonSway = 1, FirstPersonAllWeapons = 0,
     ShowCompass       = 1,   -- heading tape (F9 switches it in-game)
     ShowLadder        = 1,   -- pitch ladder around the crosshair (F8 switches it in-game)
     LadderPxPerDeg    = 12,  -- HUD pixels per degree of pitch
@@ -78,6 +102,9 @@ local cfg = {
     WeaponsX          = 532, -- ALT side: where the names start (ALT box tip), from the screen centre
     WeaponsY          = 1125,-- ALT side: top of the first line
     LineSpacing       = 60,  -- from one line's top to the next, both sides
+    BottomHudY        = 1200,-- vertical position in the Enhanced HUD cockpit visor (side by side at bottom)
+    BottomGroupGap    = 410, -- horizontal gap between the flight and VS / weapons groups
+    FlightLineSpacing = 60,  -- gap between Mach / AoA / G rows in the Enhanced HUD cockpit visor
     ShowMach          = 1,   -- Mach number (SPEED side, line 1)
     ShowAoA           = 1,   -- Angle of attack (SPEED side, next line)
     AoASmoothing      = 0.20,-- seconds
@@ -103,6 +130,12 @@ local cfg = {
     OverGPosX         = 0,   -- its centre, from the screen centre (HUD units; F7 twice to place it)
     OverGPosY         = 1480,-- its centre, from the top of the screen (HUD units; 740 px at 1080p)
     OverGScale        = 1,   -- size multiplier (F7 placement, + / -)
+    CockpitOverGPosX  = 0,   -- same, for the forward cockpit glass copy
+    CockpitOverGPosY  = 1618,
+    CockpitOverGScale = 1,
+    FirstPersonOverGPosX  = 0, -- same, for the forward first-person view
+    FirstPersonOverGPosY  = 1480,
+    FirstPersonOverGScale = 1,
     OverGSize         = 40,  -- text size
     OverGFlashRate    = 3,   -- flashes per second (0 = steady)
     ShowThrottle      = 1,   -- Boxed "A/B" above the SPEED label while on afterburner
@@ -117,10 +150,16 @@ local cfg = {
     AfterburnerOffDelay = 1.5, -- and seconds after letting go before it goes out
     ThrottlePosX      = -532,-- its RIGHT edge (SPEED box tip), from the screen centre (HUD units)
     ThrottlePosY      = 922, -- its top, from the top of the screen (HUD units): above SPEED
+    CockpitThrottlePosX  = 53,   -- same, for the forward cockpit glass copy
+    CockpitThrottlePosY  = 922,
+    CockpitThrottleScale = 1,
     ThrottleBoxWidth  = 100,
     ThrottleBoxHeight = 56,
     ThrottleBoxLine   = 3,   -- outline thickness
     ShowWeaponCue     = 1,   -- MSL RDY 2/2 / RLD 3.2 (ALT side, line 1)
+    ShowWeaponCount   = 1,   -- 0 hides salvo counts but leaves RDY / RLD and timers
+    ShowReloadTimer   = 1,   -- 0 hides reload countdowns while leaving RDY / RLD status
+    ShowFlareCount    = 1,   -- 0 hides only the flare salvo count
     ShowAllWeapons    = 0,   -- 1 = MSL, SP1 and SP2 on their own lines, the selected one marked ">"
     CueMarkerWidth    = 40,  -- with ShowAllWeapons, the names move this far right to make room for ">"
     ReloadCount       = 0,   -- 1 = keep the count while reloading (RLD 0/2 3.2), 0 = RLD 3.2
@@ -133,6 +172,7 @@ local cfg = {
     FlashSeconds      = 3,   -- how long it flashes before staying on; 0 = never flash
     ShowWaterline     = 1,   -- the fixed "W" marking where the nose points
     WaterlineOffsetY  = 0,   -- move it below (+) / above (-) the ladder's centre (the crosshair)
+    HudScale     = 0,   -- side columns and A/B: 0 = follow the HUD's SPEED / ALT scale, else a fixed scale
     UpdateMs     = 16,
 }
 
@@ -364,7 +404,19 @@ local function saveSettings()
     cfg.OverGPosX  = math.floor(cfg.OverGPosX + 0.5)
     cfg.OverGPosY  = math.floor(cfg.OverGPosY + 0.5)
     cfg.OverGScale = math.floor(cfg.OverGScale * 100 + 0.5) / 100
-    local order = { 'PosX', 'PosY', 'Scale', 'OverGPosX', 'OverGPosY', 'OverGScale' }
+    cfg.CockpitOverGPosX  = math.floor(cfg.CockpitOverGPosX + 0.5)
+    cfg.CockpitOverGPosY  = math.floor(cfg.CockpitOverGPosY + 0.5)
+    cfg.CockpitOverGScale = math.floor(cfg.CockpitOverGScale * 100 + 0.5) / 100
+    cfg.FirstPersonOverGPosX  = math.floor(cfg.FirstPersonOverGPosX + 0.5)
+    cfg.FirstPersonOverGPosY  = math.floor(cfg.FirstPersonOverGPosY + 0.5)
+    cfg.FirstPersonOverGScale = math.floor(cfg.FirstPersonOverGScale * 100 + 0.5) / 100
+    cfg.CockpitThrottlePosX  = math.floor(cfg.CockpitThrottlePosX + 0.5)
+    cfg.CockpitThrottlePosY  = math.floor(cfg.CockpitThrottlePosY + 0.5)
+    cfg.CockpitThrottleScale = math.floor(cfg.CockpitThrottleScale * 100 + 0.5) / 100
+    local order = { 'PosX', 'PosY', 'Scale', 'OverGPosX', 'OverGPosY', 'OverGScale',
+        'CockpitOverGPosX', 'CockpitOverGPosY', 'CockpitOverGScale',
+        'FirstPersonOverGPosX', 'FirstPersonOverGPosY', 'FirstPersonOverGScale',
+        'CockpitThrottlePosX', 'CockpitThrottlePosY', 'CockpitThrottleScale' }
     if not settingsConnected() then
         order[#order + 1], order[#order + 2] = 'ShowCompass', 'ShowLadder'
     end
@@ -377,8 +429,11 @@ local function saveSettings()
     end
     if writeConfigValues(values, order) then
         writeBackup()
-        log(string.format('Settings saved: PosX=%d PosY=%d Scale=%.2f, over-G at %d,%d x%.2f',
-            cfg.PosX, cfg.PosY, cfg.Scale, cfg.OverGPosX, cfg.OverGPosY, cfg.OverGScale))
+        log(string.format('Settings saved: PosX=%d PosY=%d Scale=%.2f, over-G at %d,%d x%.2f, cockpit over-G at %d,%d x%.2f, first-person over-G at %d,%d x%.2f, cockpit A/B at %d,%d x%.2f',
+            cfg.PosX, cfg.PosY, cfg.Scale, cfg.OverGPosX, cfg.OverGPosY, cfg.OverGScale,
+            cfg.CockpitOverGPosX, cfg.CockpitOverGPosY, cfg.CockpitOverGScale,
+            cfg.FirstPersonOverGPosX, cfg.FirstPersonOverGPosY, cfg.FirstPersonOverGScale,
+            cfg.CockpitThrottlePosX, cfg.CockpitThrottlePosY, cfg.CockpitThrottleScale))
     end
 end
 
@@ -501,6 +556,16 @@ local VIEW_ITEMS = {
 }
 local VIEW_PREFIX = { Cockpit = 'Cockpit', FirstPerson = 'FirstPerson' }
 
+local function allWeaponsFor(mode)
+    if mode == 'Cockpit' then return cfg.CockpitAllWeapons ~= 0 end
+    if mode == 'FirstPerson' then return cfg.FirstPersonAllWeapons ~= 0 end
+    return cfg.ShowAllWeapons ~= 0
+end
+
+local function anyAllWeapons()
+    return cfg.ShowAllWeapons ~= 0 or cfg.CockpitAllWeapons ~= 0 or cfg.FirstPersonAllWeapons ~= 0
+end
+
 local function shownInView(item, mode)
     local prefix = VIEW_PREFIX[mode]
     return not prefix or cfg[prefix .. item.name] ~= 0
@@ -558,6 +623,115 @@ local PLACEMENT_HELP = 'COMPASS PLACEMENT   T/F/G/H: move   + / -: size   R: res
 --------------------------------------------------------------------------------------------------
 
 local ui = {}            -- box, boxSlot, anchor, marks, heading, hint, hintSlot, visible, ...
+local READOUT_WIDGET_FIELDS = {
+    'mach', 'aoa', 'gmeter', 'overg', 'throttle', 'vsi', 'cue', 'cueSp1', 'cueSp2', 'flare',
+    'ladder', 'waterline',
+}
+local READOUT_SET_FIELDS = {
+    'mach', 'machParts', 'aoa', 'aoaParts', 'gmeter', 'gmeterParts',
+    'overg', 'overgParts', 'overgSlot', 'throttle', 'throttleInner', 'throttleOn',
+    'vsi', 'vsiParts', 'cue', 'cueSp1', 'cueSp2', 'cueRows', 'flare', 'flareParts',
+    'ladder', 'ladderSlot', 'ladderStripSlot', 'ladderPitch', 'ladderRoll', 'waterline',
+}
+local function hideReadoutSet(set)
+    if not set then return end
+    for _, key in ipairs(READOUT_WIDGET_FIELDS) do
+        local widget = set[key]
+        if valid(widget) then pcall(function() widget:SetVisibility(VIS_COLLAPSED) end) end
+    end
+end
+
+-- The look-around layer (under WorldToScreenDrawCanvas) holds the cockpit or first-person flight
+-- data while the stock readouts are detached to the screen; this shows or hides that whole layer.
+local function setLookAroundLayer(on)
+    local layer = ui.lookAroundRoot
+    if not valid(layer) then return end
+    on = on and true or false
+    if ui.lookAroundLayerOn == on then return end
+    ui.lookAroundLayerOn = on
+    pcall(function() layer:SetVisibility(on and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
+end
+
+local function copyParts(srcParts, dstParts)
+    if not srcParts or not dstParts then return end
+    for i = 1, math.min(#srcParts, #dstParts) do
+        local src, dst = srcParts[i], dstParts[i]
+        local text = src and src.text
+        if text ~= nil and dst and dst.text ~= text then
+            local ok = pcall(function() dst.w:SetText(FText(text)) end)
+            if ok then dst.text = text end
+        end
+    end
+end
+
+-- Copies displayed text and flash/A/B state from the outgoing readout set onto the incoming one
+-- so switching between forward and look-around shows live values immediately with no blank/stale frame.
+local function syncReadoutSet(src, dst)
+    if not src or not dst then return end
+    for _, field in ipairs({ 'machParts', 'aoaParts', 'gmeterParts', 'vsiParts', 'flareParts', 'overgParts' }) do
+        copyParts(src[field], dst[field])
+    end
+    if src.cueRows and dst.cueRows then
+        for i = 1, math.min(#src.cueRows, #dst.cueRows) do
+            local sRow, dRow = src.cueRows[i], dst.cueRows[i]
+            if sRow and dRow then
+                copyParts(sRow.parts, dRow.parts)
+                dRow.text = sRow.text
+                if valid(dRow.panel) and sRow.opacity ~= nil and dRow.opacity ~= sRow.opacity then
+                    dRow.opacity = sRow.opacity
+                    pcall(function() dRow.panel:SetRenderOpacity(sRow.opacity) end)
+                end
+            end
+        end
+    end
+    if valid(dst.overg) and ui.overgOpacity ~= nil then
+        pcall(function() dst.overg:SetRenderOpacity(ui.overgOpacity) end)
+    end
+    if valid(dst.flare) and src.flareOpacity ~= nil then
+        dst.flareOpacity = src.flareOpacity
+        pcall(function() dst.flare:SetRenderOpacity(src.flareOpacity) end)
+    end
+    if valid(dst.throttleInner) and src.throttleOn ~= nil then
+        dst.throttleOn = src.throttleOn
+        pcall(function() dst.throttleInner:SetVisibility(src.throttleOn and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
+    end
+end
+
+local function activateReadoutSet(mode, lookAround)
+    local sets = ui.readoutSets
+    if not sets then return false end
+    local name = 'Screen'
+    if lookAround and sets.LookAround then
+        name = 'LookAround'
+    elseif mode == 'Cockpit' then
+        name = 'Cockpit'
+    end
+    local set = sets[name]
+    if not set then return false end
+    local onLayer = name == 'LookAround'
+    ui.lookAroundActive = onLayer
+    setLookAroundLayer(onLayer)
+    if ui.activeReadoutSet == set then return false end
+    local prev = ui.activeReadoutSet
+    syncReadoutSet(prev, set)
+    hideReadoutSet(prev)
+    if prev and prev.overgParts then
+        for _, p in ipairs(prev.overgParts) do
+            if p.text ~= '' then
+                p.text = ''
+                pcall(function() p.w:SetText(FText('')) end)
+            end
+        end
+    end
+    ui.activeReadoutSet = set
+    for _, field in ipairs(READOUT_SET_FIELDS) do ui[field] = set[field] end
+    -- Force the newly active copy to re-validate current text, flash and A/B state on this tick.
+    set.flareOpacity = nil
+    ui.overgText, ui.overgOpacity, ui.flareText, ui.throttleOn = nil, nil, nil, nil
+    ui.visible = nil
+    return true
+end
+
 local style = {}         -- font / colour / shadow copied from the HUD's ALT label
 local builds, lastBuildAttempt = 0, -1000
 
@@ -573,10 +747,12 @@ local function findAltitudeLabel()
     end
 end
 
--- The topmost CanvasPanel above the label in the same HUD widget: the HUD's full-screen root.
+-- The highest CanvasPanel reachable through widget slots. RootPanel itself has no slot, so this
+-- can be an inner root; findScreenCanvas steps through its owning persistent HUD widget.
+-- Walk deep enough to get past Enhanced HUD's visor mask Edge panels (one per polygon edge).
 local function findHudRoot(label)
     local root, widget = nil, label
-    for _ = 1, 12 do
+    for _ = 1, 64 do
         local slot = try(function() return widget.Slot end)
         if not valid(slot) then break end
         local parent = try(function() return slot.Parent end)
@@ -587,6 +763,40 @@ local function findHudRoot(label)
         widget = parent
     end
     return root
+end
+
+-- Enhanced HUD and the game draw the persistent flight HUD under this viewport canvas. The
+-- flight data rows attach here so they are outside the retained Altimeter panel.
+local function findScreenCanvas(root)
+    -- RootPanel is inside the persistent HUD's WidgetTree. The persistent HUD
+    -- widget is that tree's Outer, and Enhanced HUD mounts screen readouts on
+    -- the widget's parent canvas.
+    local owner = root
+    for _ = 1, 4 do
+        owner = valid(owner) and try(function() return owner:GetOuter() end) or nil
+        if not valid(owner) then break end
+        local parent = try(function() return owner:GetParent() end)
+        if valid(parent)
+            and try(function() return parent:GetFName():ToString() end) == 'WorldToScreenDrawCanvas' then
+            return parent, owner
+        end
+    end
+end
+
+-- The persistent HUD user widget that owns this label. Widgets keep their WidgetTree Outer even
+-- while Enhanced HUD has reparented them to the screen canvas for look-around, so this finds the
+-- persistent HUD (and its parent canvas) regardless of the label's current panel parent.
+local function findPersistentHud(label)
+    local o = try(function() return label:GetOuter() end)
+    for _ = 1, 3 do
+        if not valid(o) then break end
+        local parent = try(function() return o:GetParent() end)
+        if valid(parent)
+            and try(function() return parent:GetFName():ToString() end) == 'WorldToScreenDrawCanvas' then
+            return o, parent
+        end
+        o = try(function() return o:GetOuter() end)
+    end
 end
 
 local function copyStyle(label)
@@ -632,7 +842,9 @@ end
 -- one widget and turns one.
 local LADDER_WIDTH = 2 * (cfg.LadderGap + cfg.LadderRung + 60)
 
-local function buildLadder(root, newWidget)
+local function buildLadder(root, newWidget, set, zOwner)
+    local target = set or ui
+    local initiallyHidden = set ~= nil
     local k, gap, rung = cfg.LadderPxPerDeg, cfg.LadderGap, cfg.LadderRung
 
     local window = newWidget('/Script/UMG.CanvasPanel', 'AC8LadderWindow')
@@ -642,8 +854,12 @@ local function buildLadder(root, newWidget)
     pcall(function() windowSlot:SetAutoSize(false) end)
     pcall(function() windowSlot:SetSize({ X = LADDER_WIDTH, Y = cfg.LadderHeight }) end)
     pcall(function() windowSlot:SetPosition({ X = 0, Y = cfg.LadderOffsetY }) end)
+    pcall(function()
+        local ownerSlot = valid(zOwner) and zOwner.Slot
+        if valid(ownerSlot) then windowSlot:SetZOrder(ownerSlot:GetZOrder() + 1) end
+    end)
     pcall(function() window:SetClipping(1) end)                       -- ClipToBounds
-    pcall(function() window:SetVisibility(VIS_HIT_TEST_INVISIBLE) end)
+    pcall(function() window:SetVisibility(initiallyHidden and VIS_COLLAPSED or VIS_HIT_TEST_INVISIBLE) end)
     pcall(function() window:SetRenderTransformPivot({ X = 0.5, Y = 0.5 }) end)
     pcall(function() window:SetRenderOpacity(cfg.LadderOpacity) end)
 
@@ -716,7 +932,11 @@ local function buildLadder(root, newWidget)
         pcall(function() wSlot:SetAutoSize(false) end)
         pcall(function() wSlot:SetSize({ X = 160, Y = 60 }) end)
         pcall(function() wSlot:SetPosition({ X = 0, Y = cfg.LadderOffsetY + cfg.WaterlineOffsetY }) end)
-        pcall(function() w:SetVisibility(VIS_HIT_TEST_INVISIBLE) end)
+        pcall(function()
+            local ownerSlot = valid(zOwner) and zOwner.Slot
+            if valid(ownerSlot) then wSlot:SetZOrder(ownerSlot:GetZOrder() + 1) end
+        end)
+        pcall(function() w:SetVisibility(initiallyHidden and VIS_COLLAPSED or VIS_HIT_TEST_INVISIBLE) end)
 
         local dx, dy, arm, thick = 14, 16, 28, 3
         local points = { { -2 * dx - arm, 0 }, { -2 * dx, 0 }, { -dx, dy }, { 0, 0 },
@@ -749,11 +969,11 @@ local function buildLadder(root, newWidget)
             piece(thick, thick, points[i][1], points[i][2], (angles[i - 1] + angles[i]) / 2)
         end
         pcall(function() w:SetRenderOpacity(cfg.LadderOpacity) end)
-        ui.waterline = w
+        target.waterline = w
     end) end
 
-    ui.ladder, ui.ladderSlot, ui.ladderStripSlot = window, windowSlot, stripSlot
-    ui.ladderPitch, ui.ladderRoll = nil, nil
+    target.ladder, target.ladderSlot, target.ladderStripSlot = window, windowSlot, stripSlot
+    target.ladderPitch, target.ladderRoll = nil, nil
     log(string.format('Pitch ladder built (%d widgets)', count))
 end
 
@@ -765,16 +985,54 @@ local function buildTape()
     if not label then return false end
     local root = findHudRoot(label)
     if not root then log('HUD root panel not found'); return false end
+    local screenRoot, screenOwner = findScreenCanvas(root)
+    -- If the label is currently detached to the screen canvas (a rebuild while looking around, e.g.
+    -- from Mod Settings), the slot walk above ends outside the persistent HUD. Find the persistent
+    -- HUD through the label's WidgetTree Outer instead, and use its own RootPanel as the cockpit root.
+    if not (valid(screenRoot) and valid(screenOwner)) then
+        local owner, canvas = findPersistentHud(label)
+        if valid(owner) and valid(canvas) then
+            screenRoot, screenOwner = canvas, owner
+        end
+        if not (valid(screenRoot) and valid(screenOwner) and screenOwner:GetParent() == screenRoot) then
+            screenRoot, screenOwner = nil, nil
+        end
+    end
+    -- Always use the persistent HUD's real RootPanel as the cockpit root (never an inner canvas
+    -- such as one of Enhanced HUD's 1024x1024 visor mask Edge panels).
+    if valid(screenOwner) then
+        local ownerRoot = try(function() return screenOwner.RootPanel end)
+        if valid(ownerRoot)
+            and try(function() return ownerRoot:GetClass():GetFName():ToString() end) == 'CanvasPanel' then
+            root = ownerRoot
+        end
+    end
+    if not valid(screenRoot) then
+        screenRoot = root
+        if not ui.screenCanvasWarning then
+            ui.screenCanvasWarning = true
+            log('WorldToScreenDrawCanvas not found; flight rows are using the inner HUD canvas')
+        end
+    else
+        ui.screenCanvasWarning = nil
+    end
 
     builds = builds + 1
     local outer = root:GetOuter()
+    local screenOuter = try(function() return screenRoot:GetOuter() end)
+    if not valid(screenOuter) then screenOuter = outer end
+    log('Flight row host: ' .. tostring(try(function() return screenRoot:GetFullName() end) or 'unknown')
+        .. ' tree=' .. tostring(try(function() return screenOuter:GetFullName() end) or 'unknown'))
     copyStyle(label)
 
     local function newWidget(classPath, name)
         return StaticConstructObject(findClass(classPath), outer, FName(name .. '_' .. builds))
     end
+    local function newScreenWidget(classPath, name)
+        return StaticConstructObject(findClass(classPath), screenOuter, FName(name .. '_' .. builds))
+    end
 
-    -- The box holding the tape. It clips its contents, so marks slide in and out at the edges.
+    -- Preserve the original cockpit compass construction and parent exactly as it was.
     local box = newWidget('/Script/UMG.CanvasPanel', 'AC8CompassBox')
     local boxSlot = root:AddChildToCanvas(box)
     anchorTopCentre(boxSlot)
@@ -843,181 +1101,210 @@ local function buildTape()
         hint:SetVisibility(VIS_COLLAPSED)
         ui.hint, ui.hintSlot, ui.hintText = hint, slot, PLACEMENT_HELP
     end)
-
-    -- A readout row in fixed columns, so labels and words stay put while the numbers change.
-    -- The row is an empty (0 x 0) panel at (x, y); each column is a text placed relative to it:
-    -- cols[i] = { x = offset, align = 0 (text starts there) or 1 (text ends there) }.
-    -- Showing, hiding and flashing act on the panel, so on the whole row at once.
-    local function newRow(name, x, y, size, cols)
-        local panel = newWidget('/Script/UMG.CanvasPanel', name)
-        local slot = root:AddChildToCanvas(panel)
-        anchorTopEdge(slot, 0)
-        pcall(function() slot:SetAutoSize(false) end)
-        pcall(function() slot:SetSize({ X = 0, Y = 0 }) end)
-        pcall(function() slot:SetPosition({ X = x, Y = y }) end)
-        local parts = {}
-        for i, c in ipairs(cols) do
-            local t = newWidget('/Script/UMG.TextBlock', name .. 'Col' .. i)
-            t:SetText(FText(c.text or ''))
-            applyStyle(t, size)
-            local s = panel:AddChildToCanvas(t)
-            pcall(function() s:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 0, Y = 0 } }) end)
-            pcall(function() s:SetAlignment({ X = c.align, Y = c.alignY or 0 }) end)
-            pcall(function() s:SetAutoSize(true) end)
-            pcall(function() s:SetPosition({ X = c.x, Y = 0 }) end)
-            parts[i] = { w = t, text = c.text or '' }
-        end
-        return panel, parts, slot
-    end
-
-    -- Mach number and angle of attack under the SPEED box: the label ("M", alpha)
-    -- ends SideLabelGap units left of the SPEED tip, the number ends at the tip.
-    ui.mach, ui.machParts, ui.aoa, ui.aoaParts = nil, nil, nil, nil
-    local function sideRow(name, label, x, y)
-        -- Labels centred on one column (its right edge SideLabelGap left of the tip, its width
-        -- about one "M"), or with SideLabelAlign = 0 right-aligned to that edge.
-        local labelCol = cfg.SideLabelAlign ~= 0
-            and { x = -cfg.SideLabelGap - cfg.GMeterSize * 0.47, align = 0.5, text = label }
-            or { x = -cfg.SideLabelGap, align = 1, text = label }
-        return newRow(name, x, y, cfg.GMeterSize, {
-            labelCol,
-            { x = 0, align = 1 },
-        })
-    end
-    -- The lines on each side stack from the top: whatever is switched off leaves no gap.
-    local flightY, weaponsY = cfg.FlightDataY, cfg.WeaponsY
-    local function nextFlightY() local y = flightY; flightY = flightY + cfg.LineSpacing; return y end
-    local function nextWeaponsY() local y = weaponsY; weaponsY = weaponsY + cfg.LineSpacing; return y end
-
-    if cfg.ShowMach ~= 0 then pcall(function()
-        ui.mach, ui.machParts = sideRow('AC8Mach', 'M', cfg.FlightDataX, nextFlightY())
-    end) end
-    if cfg.ShowAoA ~= 0 then pcall(function()
-        ui.aoa, ui.aoaParts = sideRow('AC8AoA', cfg.AoALabel == 1 and '\u{3B1}' or 'AOA', cfg.FlightDataX, nextFlightY())
-    end) end
-
-    -- G meter under the angle of attack, in the same two columns ("G", number).
-    ui.gmeter, ui.gmeterParts = nil, nil
-    if cfg.ShowGMeter ~= 0 then pcall(function()
-        ui.gmeter, ui.gmeterParts = sideRow('AC8GMeter', 'G', cfg.FlightDataX, nextFlightY())
-    end) end
-
-    -- Over-G warning under the crosshair: one centred text, empty until the G gets high.
-    ui.overg, ui.overgParts, ui.overgOn, ui.overgText, ui.overgOpacity = nil, nil, false, '', nil
+    -- Shared flight and weapon state for the cockpit and screen readout sets.
+    ui.overgOn, ui.overgText, ui.overgOpacity = false, '', nil
     ui.overgSince, ui.overgSevere, ui.overgFlashing, ui.overgSevereSince = nil, false, false, nil
-    if cfg.ShowOverG ~= 0 then pcall(function()
-        ui.overg, ui.overgParts, ui.overgSlot = newRow('AC8OverG', cfg.OverGPosX, cfg.OverGPosY, cfg.OverGSize, {
-            { x = 0, align = 0.5, alignY = 0.5 },   -- OverGPosX / OverGPosY = the text's centre
-        })
-    end) end
-
-    -- Afterburner indicator: a boxed "A/B" above the SPEED label, like the cockpit's.
-    -- ui.throttle (the outer panel) follows the HUD's show/hide; ui.throttleInner is switched on
-    -- and off with the afterburner.
-    ui.throttle, ui.throttleInner = nil, nil
-    if cfg.ShowThrottle ~= 0 then pcall(function()
-        local w, h, b = cfg.ThrottleBoxWidth, cfg.ThrottleBoxHeight, cfg.ThrottleBoxLine
-        local outerPanel = newWidget('/Script/UMG.CanvasPanel', 'AC8Throttle')
-        local slot = root:AddChildToCanvas(outerPanel)
-        anchorTopEdge(slot, 1)
-        pcall(function() slot:SetAutoSize(false) end)
-        pcall(function() slot:SetSize({ X = w, Y = h }) end)
-        pcall(function() slot:SetPosition({ X = cfg.ThrottlePosX, Y = cfg.ThrottlePosY }) end)
-
-        local inner = newWidget('/Script/UMG.CanvasPanel', 'AC8ThrottleInner')
-        local innerSlot = outerPanel:AddChildToCanvas(inner)
-        pcall(function() innerSlot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } }) end)
-        pcall(function() innerSlot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 }) end)
-
-        local function edge(name, x, y, ew, eh)
-            local image = newWidget('/Script/UMG.Image', name)
-            pcall(function() image:SetColorAndOpacity(style.color) end)
-            local s = inner:AddChildToCanvas(image)
-            pcall(function() s:SetAutoSize(false) end)
-            pcall(function() s:SetSize({ X = ew, Y = eh }) end)
-            pcall(function() s:SetPosition({ X = x, Y = y }) end)
-        end
-        edge('AC8ThrottleTop', 0, 0, w, b)
-        edge('AC8ThrottleBottom', 0, h - b, w, b)
-        edge('AC8ThrottleLeft', 0, 0, b, h)
-        edge('AC8ThrottleRight', w - b, 0, b, h)
-
-        local t = newWidget('/Script/UMG.TextBlock', 'AC8ThrottleText')
-        t:SetText(FText('A/B'))
-        applyStyle(t, cfg.GMeterSize)
-        local ts = inner:AddChildToCanvas(t)
-        pcall(function() ts:SetAnchors({ Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } }) end)
-        pcall(function() ts:SetAlignment({ X = 0.5, Y = 0.5 }) end)
-        pcall(function() ts:SetAutoSize(true) end)
-        pcall(function() ts:SetPosition({ X = 0, Y = 0 }) end)
-
-        inner:SetVisibility(VIS_COLLAPSED)
-        ui.throttle, ui.throttleInner, ui.throttleOn = outerPanel, inner, false
-    end) end
-
-    -- Vertical speed above the ALT label, mirroring A/B above SPEED: "VS" at the ALT box's tip,
-    -- the signed number right-aligned VSIValueX further right, so the digits stay put.
-    ui.vsi, ui.vsiParts = nil, nil
-    if cfg.ShowVSI ~= 0 then pcall(function()
-        ui.vsi, ui.vsiParts = newRow('AC8VSI', cfg.VSIPosX, cfg.VSIPosY, cfg.GMeterSize, {
-            { x = 0, align = 0, text = 'VS' },
-            { x = cfg.VSIUnits == 1 and cfg.VSIValueXFeet or cfg.VSIValueX, align = 1 },
-        })
-    end) end
-
-    -- Weapon cue under the ALT box, fed by the game's own weapon panel
-    -- (WBP_PlayerStateWidget): one reload bar per launcher of the selected weapon (MissilePB*),
-    -- the selection markers (NormalWeaponSel / SpecialWeaponSel / SpecialWeaponSel2), and the
-    -- weapon-switch message (e.g. "SP WEAPON1: QAAM") for the name.
-    -- The weapon panel is scanned straight away (retried every ~2 s if it isn't there yet).
-    ui.cue, ui.cueSp1, ui.cueSp2, ui.cueRows = nil, nil, nil, nil
     ui.cueBars, ui.cueSel, ui.cueMsg, ui.cueScans, ui.cueScanFrame = {}, {}, nil, 0, -1000
     ui.cueCounts, ui.cueEquipped, ui.cueEquipFrame = {}, nil, nil
     ui.cueNameWidgets, ui.cueNameFrame, ui.cuePanelNames, ui.cueHidden = {}, nil, nil, nil
-    -- Weapon and flare cues in two columns: the name at the ALT box's tip, and the rest
-    -- ("RLD 4.1", "RDY 1/2 3.0", "OUT") starting CueInfoX further right, so it lines up.
-    -- With ShowAllWeapons there's a ">" column first, and the other two move CueMarkerWidth right.
-    local allWeapons = cfg.ShowAllWeapons ~= 0
-    local markerWidth = allWeapons and cfg.CueMarkerWidth or 0
-    local function cueRow(name, x, y)
-        local cols = { { x = markerWidth, align = 0 }, { x = markerWidth + cfg.CueInfoX, align = 0 } }
-        if allWeapons then table.insert(cols, 1, { x = 0, align = 0 }) end
-        return newRow(name, x, y, cfg.WeaponCueSize, cols)
-    end
-    if cfg.ShowWeaponCue ~= 0 then pcall(function()
-        -- One row for the selected weapon, or with ShowAllWeapons one per slot (ui.cue = MSL).
-        local rows = allWeapons
-            and { { 'cue', 'AC8WeaponCue', 'normal' }, { 'cueSp1', 'AC8WeaponCueSp1', 'sp1' }, { 'cueSp2', 'AC8WeaponCueSp2', 'sp2' } }
-            or { { 'cue', 'AC8WeaponCue', nil } }
-        ui.cueRows = {}
-        for _, r in ipairs(rows) do
-            local panel, parts = cueRow(r[2], cfg.WeaponsX, nextWeaponsY())
-            ui[r[1]] = panel
-            ui.cueRows[#ui.cueRows + 1] = { panel = panel, parts = parts, slot = r[3] }
+    ui.cueLastMsg, ui.cueNames, ui.cueSlots = nil, ui.cueNames or {}, ui.cueSlots or {}
+    ui.flareBars, ui.flareCount = {}, nil
+    ui.flareText, ui.flareFlash, ui.flareOut = nil, { opacity = 1 }, false
+
+    -- flatHost (optional): host for the screen-positioned overlays (over-G, A/B) instead of host.
+    -- The look-around set uses it so those two stay at the same screen positions and size as in
+    -- the forward cockpit, while the side stacks live on the scaled look-around layer.
+    local function buildReadoutSet(tag, makeWidget, host, zOwner, flatHost, flatZOwner)
+        local set = {}
+        local function widget(classPath, name)
+            return makeWidget(classPath, name .. tag)
         end
-        -- The weapon names (ui.cueNames) and reload states (ui.cueSlots) are kept across
-        -- rebuilds; they're only cleared for a new aircraft. The last message is read again, in
-        -- case it's still the current weapon's.
-        ui.cueLastMsg = nil
-        ui.cueNames = ui.cueNames or {}
-        ui.cueSlots = ui.cueSlots or {}
-    end) end
+        -- Each row is a 0 x 0 canvas at (x,y); its text columns are placed relative to it.
+        local function newRow(name, x, y, size, cols, rowHost, rowZOwner)
+            local panel = widget('/Script/UMG.CanvasPanel', name)
+            pcall(function() panel:SetVisibility(VIS_COLLAPSED) end)
+            pcall(function() panel:SetIsVolatile(true) end)
+            local slot = (rowHost or host):AddChildToCanvas(panel)
+            anchorTopEdge(slot, 0)
+            pcall(function() slot:SetAutoSize(false); slot:SetSize({ X = 0, Y = 0 }) end)
+            pcall(function() slot:SetPosition({ X = x, Y = y }) end)
+            pcall(function()
+                local zSource = rowZOwner or zOwner
+                local ownerSlot = valid(zSource) and zSource.Slot
+                if valid(ownerSlot) then slot:SetZOrder(ownerSlot:GetZOrder() + 1) end
+            end)
+            local parts = {}
+            for i, c in ipairs(cols) do
+                local text = widget('/Script/UMG.TextBlock', name .. 'Col' .. i)
+                text:SetText(FText(c.text or ''))
+                applyStyle(text, size)
+                pcall(function() text:SetIsVolatile(true) end)
+                local textSlot = panel:AddChildToCanvas(text)
+                pcall(function() textSlot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 0, Y = 0 } }) end)
+                pcall(function() textSlot:SetAlignment({ X = c.align, Y = c.alignY or 0 }) end)
+                pcall(function() textSlot:SetAutoSize(true) end)
+                pcall(function() textSlot:SetPosition({ X = c.x, Y = 0 }) end)
+                parts[i] = { w = text, slot = textSlot, text = c.text or '' }
+            end
+            return panel, parts, slot
+        end
+        local function sideRow(name, label, x, y)
+            local labelCol = cfg.SideLabelAlign ~= 0
+                and { x = -cfg.SideLabelGap - cfg.GMeterSize * 0.47, align = 0.5, text = label }
+                or { x = -cfg.SideLabelGap, align = 1, text = label }
+            return newRow(name, x, y, cfg.GMeterSize, { labelCol, { x = 0, align = 1 } })
+        end
 
-    -- Flare cue under the weapon cue, fed by the same panel (FlarePB0/1).
-    ui.flare, ui.flareBars, ui.flareCount = nil, {}, nil
-    if cfg.ShowFlareCue ~= 0 then pcall(function()
-        ui.flare, ui.flareParts = cueRow('AC8FlareCue', cfg.WeaponsX, nextWeaponsY())
-        ui.flareText, ui.flareFlash, ui.flareOut = nil, { opacity = 1 }, false
-    end) end
+        local flightY, weaponsY = cfg.FlightDataY, cfg.WeaponsY
+        local function nextFlightY() local y = flightY; flightY = flightY + cfg.LineSpacing; return y end
+        local function nextWeaponsY() local y = weaponsY; weaponsY = weaponsY + cfg.LineSpacing; return y end
+        if cfg.ShowMach ~= 0 then pcall(function()
+            set.mach, set.machParts = sideRow('AC8Mach', 'M', cfg.FlightDataX, nextFlightY())
+        end) end
+        if cfg.ShowAoA ~= 0 then pcall(function()
+            set.aoa, set.aoaParts = sideRow('AC8AoA', cfg.AoALabel == 1 and '\u{3B1}' or 'AOA', cfg.FlightDataX, nextFlightY())
+        end) end
+        if cfg.ShowGMeter ~= 0 then pcall(function()
+            set.gmeter, set.gmeterParts = sideRow('AC8GMeter', 'G', cfg.FlightDataX, nextFlightY())
+        end) end
+        if cfg.ShowOverG ~= 0 then pcall(function()
+            set.overg, set.overgParts, set.overgSlot = newRow('AC8OverG', cfg.OverGPosX, cfg.OverGPosY, cfg.OverGSize,
+                { { x = 0, align = 0.5, alignY = 0.5 } }, flatHost, flatZOwner)
+        end) end
 
-    -- Always built, so F8 can show it at any time; ShowLadder only decides whether it's visible.
-    ui.ladder, ui.waterline = nil, nil
-    local ok, err = pcall(buildLadder, root, newWidget)
-    if not ok then log('Pitch ladder failed: ' .. tostring(err)) end
+        if cfg.ShowThrottle ~= 0 then pcall(function()
+            local w, h, b = cfg.ThrottleBoxWidth, cfg.ThrottleBoxHeight, cfg.ThrottleBoxLine
+            local outerPanel = widget('/Script/UMG.CanvasPanel', 'AC8Throttle')
+            pcall(function() outerPanel:SetVisibility(VIS_COLLAPSED) end)
+            pcall(function() outerPanel:SetClipping(0) end)
+            local slot = (flatHost or host):AddChildToCanvas(outerPanel)
+            anchorTopEdge(slot, 1)
+            pcall(function() slot:SetAutoSize(false); slot:SetSize({ X = w, Y = h }) end)
+            pcall(function() slot:SetPosition({ X = cfg.ThrottlePosX, Y = cfg.ThrottlePosY }) end)
+            pcall(function()
+                local ownerSlot = valid(flatZOwner) and flatZOwner.Slot
+                if valid(ownerSlot) then slot:SetZOrder(ownerSlot:GetZOrder() + 1) end
+            end)
+            local inner = widget('/Script/UMG.CanvasPanel', 'AC8ThrottleInner')
+            pcall(function() inner:SetClipping(0) end)
+            local innerSlot = outerPanel:AddChildToCanvas(inner)
+            pcall(function() innerSlot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } }) end)
+            pcall(function() innerSlot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 }) end)
+            local function edge(name, ax, ay, alx, aly, ew, eh)
+                local image = widget('/Script/UMG.Image', name)
+                pcall(function() image:SetColorAndOpacity(style.color) end)
+                local imageSlot = inner:AddChildToCanvas(image)
+                pcall(function() imageSlot:SetAnchors({ Minimum = { X = ax, Y = ay }, Maximum = { X = ax, Y = ay } }) end)
+                pcall(function() imageSlot:SetAlignment({ X = alx, Y = aly }) end)
+                pcall(function() imageSlot:SetAutoSize(false); imageSlot:SetSize({ X = ew, Y = eh }) end)
+                pcall(function() imageSlot:SetPosition({ X = 0, Y = 0 }) end)
+                return imageSlot
+            end
+            set.throttleEdges = {
+                top = edge('AC8ThrottleTop', 0, 0, 0, 0, w, b),
+                bottom = edge('AC8ThrottleBottom', 0, 1, 0, 1, w, b),
+                left = edge('AC8ThrottleLeft', 0, 0, 0, 0, b, h),
+                right = edge('AC8ThrottleRight', 1, 0, 1, 0, b, h),
+            }
+            set.throttleLineWidth = b
+            local text = widget('/Script/UMG.TextBlock', 'AC8ThrottleText')
+            text:SetText(FText('A/B'))
+            applyStyle(text, cfg.GMeterSize)
+            local textSlot = inner:AddChildToCanvas(text)
+            pcall(function() textSlot:SetAnchors({ Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } }) end)
+            pcall(function() textSlot:SetAlignment({ X = 0.5, Y = 0.5 }); textSlot:SetAutoSize(true) end)
+            pcall(function() textSlot:SetPosition({ X = 0, Y = 0 }) end)
+            inner:SetVisibility(VIS_COLLAPSED)
+            set.throttle, set.throttleInner, set.throttleOn = outerPanel, inner, false
+        end) end
+
+        if cfg.ShowVSI ~= 0 then pcall(function()
+            set.vsi, set.vsiParts = newRow('AC8VSI', cfg.VSIPosX, cfg.VSIPosY, cfg.GMeterSize, {
+                { x = 0, align = 0, text = 'VS' },
+                { x = cfg.VSIUnits == 1 and cfg.VSIValueXFeet or cfg.VSIValueX, align = 1 },
+            })
+        end) end
+
+        local allWeapons = anyAllWeapons()
+        local markerWidth = allWeapons and cfg.CueMarkerWidth or 0
+        local function cueRow(name, x, y, markerColumn)
+            local cols = { { x = 0, align = 0 }, { x = cfg.CueInfoX, align = 0 } }
+            if markerColumn then
+                cols = {
+                    { x = 0, align = 0 },
+                    { x = markerWidth, align = 0 },
+                    { x = markerWidth + cfg.CueInfoX, align = 0 },
+                }
+            end
+            return newRow(name, x, y, cfg.WeaponCueSize, cols)
+        end
+        if cfg.ShowWeaponCue ~= 0 then pcall(function()
+            local rows = allWeapons
+                and { { 'cue', 'AC8WeaponCue', 'normal' }, { 'cueSp1', 'AC8WeaponCueSp1', 'sp1' }, { 'cueSp2', 'AC8WeaponCueSp2', 'sp2' } }
+                or { { 'cue', 'AC8WeaponCue', nil } }
+            set.cueRows = {}
+            for _, r in ipairs(rows) do
+                local panel, parts = cueRow(r[2], cfg.WeaponsX, nextWeaponsY(), allWeapons)
+                set[r[1]] = panel
+                set.cueRows[#set.cueRows + 1] = {
+                    panel = panel, parts = parts, slot = r[3], hasMarkerColumn = allWeapons,
+                }
+            end
+        end) end
+        if cfg.ShowFlareCue ~= 0 then pcall(function()
+            set.flare, set.flareParts = cueRow('AC8FlareCue', cfg.WeaponsX, nextWeaponsY(), allWeapons)
+        end) end
+        return set
+    end
+
+    -- Dedicated screen-space layer for the cockpit flight data while the cockpit HUD's readouts
+    -- are detached to the screen (Enhanced HUD's FixedReadouts look-around). It copies the
+    -- cockpit HUD's scale around the screen centre, so the same layout positions and text sizes
+    -- carry over from the forward view. Created only when the real screen canvas was found.
+    local lookAroundRoot, lookAroundSlot = nil, nil
+    if valid(screenOwner) then
+        local okLayer, layer, layerSlot = pcall(function()
+            local l = newScreenWidget('/Script/UMG.CanvasPanel', 'AC8LookAroundLayer')
+            return l, screenRoot:AddChildToCanvas(l)
+        end)
+        if okLayer and valid(layer) and valid(layerSlot) then
+            pcall(function() layerSlot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } }) end)
+            pcall(function() layerSlot:SetAlignment({ X = 0, Y = 0 }) end)
+            pcall(function() layerSlot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 }) end)
+            pcall(function() layerSlot:SetAutoSize(false) end)
+            pcall(function()
+                local ownerSlot = screenOwner.Slot
+                if valid(ownerSlot) then layerSlot:SetZOrder(ownerSlot:GetZOrder() + 2) end
+            end)
+            pcall(function() layer:SetRenderTransformPivot({ X = 0.5, Y = 0.5 }) end)
+            pcall(function() layer:SetVisibility(VIS_COLLAPSED) end)
+            lookAroundRoot = layer
+            lookAroundSlot = layerSlot
+        else
+            log('Cockpit look-around layer could not be created; cockpit flight data stays on the cockpit HUD')
+        end
+    end
+    ui.lookAroundRoot, ui.lookAroundSlot, ui.lookAroundLayerOn, ui.lookAroundActive = lookAroundRoot, lookAroundSlot, nil, false
+    ui.lookAroundScaleX, ui.lookAroundScaleY, ui.lookAroundGeo = nil, nil, nil
+
+    ui.readoutSets = {
+        Cockpit = buildReadoutSet('_Cockpit', newWidget, root, nil),
+        Screen = buildReadoutSet('_Screen', newScreenWidget, screenRoot, screenOwner),
+    }
+    if valid(lookAroundRoot) then
+        ui.readoutSets.LookAround = buildReadoutSet('_LookAround', newScreenWidget, lookAroundRoot, nil,
+            screenRoot, screenOwner)
+    end
+    local ok, err = pcall(buildLadder, root, newWidget, ui.readoutSets.Cockpit, nil)
+    if not ok then log('Cockpit pitch ladder failed: ' .. tostring(err)) end
+    ok, err = pcall(buildLadder, screenRoot, newScreenWidget, ui.readoutSets.Screen, screenOwner)
+    if not ok then log('Screen pitch ladder failed: ' .. tostring(err)) end
+    ui.activeReadoutSet = nil
+    activateReadoutSet(ui.cameraMode or 'Cockpit')
 
     -- The panel holding SPEED and ALT ("Altimeter"). In the cockpit and first-person views the
     -- game sways it with the camera by moving its render translation; followHudSway copies that.
-    ui.swayPanel, ui.swayApplied = nil, nil
+    ui.swayPanel, ui.swayApplied, ui.swayRestByMode, ui.swayMode = nil, nil, {}, nil
     do
         local w = label
         for _ = 1, 10 do
@@ -1040,10 +1327,11 @@ local function buildTape()
     end
 
     ui.box, ui.boxSlot, ui.anchor = box, boxSlot, label
+    ui.cockpitRoot, ui.screenRoot, ui.screenOwner = root, screenRoot, screenOwner
     -- nil = new widgets whose visibility hasn't been set yet: the main loop's next show / hide
     -- applies everything, including the F8 / F9 choices.
     ui.visible, ui.lastHeading, ui.headingText = nil, nil, nil
-    log(string.format('Compass built (%d marks)', #ui.marks))
+    log(string.format('Compass built (%d marks)', #(ui.marks or {})))
     return true
 end
 
@@ -1112,29 +1400,42 @@ end
 
 -- Joins a cue's parts into one line, skipping empty ones: "RLD 4.1", "RDY 1/2 3.0".
 local function cueLine(...)
+    local status, value, timer = ...
+    if cfg.ShowReloadTimer == 0 then
+        if value ~= '' and not value:find('/', 1, true) then value = '' end
+        timer = ''
+    end
     local out = {}
-    for _, s in ipairs({ ... }) do if s ~= '' then out[#out + 1] = s end end
+    for _, s in ipairs({ status, value, timer }) do if s ~= '' then out[#out + 1] = s end end
     return table.concat(out, ' ')
 end
 
 -- Sets the columns of a readout row (see newRow); only texts that changed are written.
--- A nil text leaves that column as it is.
+-- A nil text leaves that column as it is. Returns (changed, allOk).
 local function setRow(parts, ...)
-    if not parts then return end
+    if not parts then return false, false end
     local texts = table.pack(...)
+    local changed, allOk = false, true
     for i, p in ipairs(parts) do
         local text = texts[i]
         if text ~= nil and text ~= p.text then
-            p.text = text
-            pcall(function() p.w:SetText(FText(text)) end)
+            local ok = pcall(function() p.w:SetText(FText(text)) end)
+            if ok then
+                p.text = text
+                changed = true
+            else
+                allOk = false
+            end
         end
     end
+    return changed, allOk
 end
 
 -- Sets a weapon or flare row: marker (">" or ""), name, and status line. Rows without a marker
 -- column (ShowAllWeapons off) just get the name and status.
 local function setCueRow(parts, marker, name, info)
-    if parts and #parts == 3 then setRow(parts, marker, name, info) else setRow(parts, name, info) end
+    if parts and #parts == 3 then return setRow(parts, marker, name, info) end
+    return setRow(parts, name, info)
 end
 
 -- G meter. Load factor along the aircraft's up direction, in two parts:
@@ -1251,7 +1552,7 @@ local function updateOverG(now)
             ui.overgText = text
             setRow(ui.overgParts, text)
         end
-    elseif ui.overgOn then
+    elseif ui.overgOn or ui.overgText ~= '' then
         ui.overgText = ''
         setRow(ui.overgParts, '')
     end
@@ -1376,7 +1677,7 @@ local function updateThrottle(pawn)
             if burner.on and pressed then burner.held = math.max(burner.held, cfg.AfterburnerOnDelay) end
         end
     end
-    local on = burner.on
+    local on = (placing and placeTarget == 'throttle') or burner.on
     if on ~= ui.throttleOn and valid(ui.throttleInner) then
         ui.throttleOn = on
         pcall(function() ui.throttleInner:SetVisibility(on and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
@@ -1721,7 +2022,8 @@ local function updateWeaponCue(pawn)
     -- start, so special weapons are named before they're first selected. Read every ~0.5 s; the
     -- weapon-switch message above is the fallback.
     if justSwitched or not ui.cueNameFrame or frame - ui.cueNameFrame >= 30 then
-        ui.cueNameFrame, ui.cuePanelNames = frame, {}
+        ui.cueNameFrame = frame
+        ui.cuePanelNames = ui.cuePanelNames or {}
         for slot, w in pairs(ui.cueNameWidgets or {}) do
             local text = valid(w) and try(function() return w:GetText():ToString() end)
             if text and text:match('^[%w%-]+$') then ui.cuePanelNames[slot] = text end
@@ -1730,7 +2032,7 @@ local function updateWeaponCue(pawn)
 
     -- With ShowAllWeapons: which special weapons this aircraft carries (checked every ~0.5 s).
     -- A change shows / hides their rows and restacks the side on the next frame.
-    local allWeapons = cfg.ShowAllWeapons ~= 0
+    local allWeapons = allWeaponsFor(ui.cameraMode)
     if allWeapons and (justSwitched or not ui.cueEquipFrame or frame - ui.cueEquipFrame >= 30) then
         ui.cueEquipFrame = frame
         local sp1, sp2 = slotEquipped(pawn, 'sp1', selected), slotEquipped(pawn, 'sp2', selected)
@@ -1743,9 +2045,10 @@ local function updateWeaponCue(pawn)
     -- OUT warning: each weapon flashes on its own when it runs out while selected (fired the last
     -- one), not when it's first seen empty.
     for _, row in ipairs(ui.cueRows) do
-        local slot = row.slot or selected
+        local isSelectedRow = not allWeapons and row == ui.cueRows[1]
+        local slot = isSelectedRow and selected or row.slot or selected
         row.isOut, row.hideWhenSteady = false, false
-        if valid(row.panel) and (slot == 'normal' or not row.slot or (ui.cueEquipped and ui.cueEquipped[slot])) then
+        if valid(row.panel) and (isSelectedRow or slot == 'normal' or not row.slot or (ui.cueEquipped and ui.cueEquipped[slot])) then
             local state = ui.cueSlots[slot]
             if not state then
                 state = newSlotState(ui.cueSlotInfo and ui.cueSlotInfo[slot])
@@ -1770,6 +2073,7 @@ local function updateWeaponCue(pawn)
             end
             if ammo then state.ammo = ammo end
             local status, value, timer = slotStatus(state, isSelected, justSwitched, now, out)
+            if cfg.ShowWeaponCount == 0 and value:find('/', 1, true) then value = '' end
             -- UnselectedCount = 0: the count ("2/2") only on the selected weapon's line; the
             -- others keep their status and reload timer.
             if allWeapons and not isSelected and cfg.UnselectedCount == 0 and value:find('/', 1, true) then
@@ -1785,8 +2089,18 @@ local function updateWeaponCue(pawn)
             local info = cueLine(status, value, timer)
             local text = marker .. '|' .. name .. '|' .. info
             if text ~= row.text then
-                row.text = text
-                setCueRow(row.parts, marker, name, info)
+                local prevName = row.name
+                local changed, allOk = setCueRow(row.parts, marker, name, info)
+                if allOk then row.text, row.name = text, name end
+                if changed and valid(row.panel) then
+                    pcall(function() row.panel:InvalidateLayoutAndVolatility() end)
+                    if (justSwitched or name ~= prevName) and valid(ui.swayPanel) then
+                        local parent = try(function() return row.panel:GetParent() end)
+                        if valid(parent) and parent:GetAddress() == ui.swayPanel:GetAddress() then
+                            pcall(function() ui.swayPanel:InvalidateLayoutAndVolatility() end)
+                        end
+                    end
+                end
             end
             row.isOut, row.flash = status == 'OUT', state.flash
             -- HideEmptyWeapons: an empty weapon's line goes once it isn't selected and its OUT
@@ -1828,6 +2142,7 @@ local function updateFlareCue(pawn)
     else
         name, status, value, timer = barsText(label, ui.flareBars, now, 0.95)
     end
+    if cfg.ShowFlareCount == 0 and value:find('/', 1, true) then value = '' end
     local text = name .. '|' .. status .. '|' .. value .. '|' .. timer
     if text ~= ui.flareText then
         setWarning(ui.flareFlash, out and ui.flareText ~= nil and not ui.flareOut, out, now)
@@ -1842,7 +2157,12 @@ local function updateFlareCue(pawn)
     if pressed and not ui.flarePressed and out then setWarning(ui.flareFlash, true, true, now) end
     ui.flarePressed = pressed
 
-    updateFlash(ui.flare, ui.flareFlash, now)
+    local want = flashOpacity(ui.flareFlash, now)
+    local set = ui.activeReadoutSet
+    if not set or set.flareOpacity ~= want then
+        if set then set.flareOpacity = want end
+        pcall(function() ui.flare:SetRenderOpacity(want) end)
+    end
 end
 
 -- Shows or hides the compass tape.
@@ -1863,44 +2183,281 @@ end
 -- Placement mode
 --------------------------------------------------------------------------------------------------
 
--- What F7 moves: the compass first, then (F7 again) the over-G warning; F7 once more saves.
+-- What F7 moves: compass, then over-G warning, then (in forward cockpit) A/B box; F7 again saves.
 local PLACE_KEYS = {
     compass = { x = 'PosX', y = 'PosY', s = 'Scale' },
     overg   = { x = 'OverGPosX', y = 'OverGPosY', s = 'OverGScale' },
 }
+local COCKPIT_OVERG_KEYS = { x = 'CockpitOverGPosX', y = 'CockpitOverGPosY', s = 'CockpitOverGScale' }
+local FP_OVERG_KEYS = { x = 'FirstPersonOverGPosX', y = 'FirstPersonOverGPosY', s = 'FirstPersonOverGScale' }
+local COCKPIT_THROTTLE_KEYS = { x = 'CockpitThrottlePosX', y = 'CockpitThrottlePosY', s = 'CockpitThrottleScale' }
 local OVERG_HELP = 'OVER-G WARNING PLACEMENT   T/F/G/H: move   + / -: size   R: reset   F7: save'
+local COCKPIT_OVERG_HELP = 'COCKPIT OVER-G PLACEMENT   T/F/G/H: move   + / -: size   R: reset   F7: save'
+local FP_OVERG_HELP = 'FIRST-PERSON OVER-G PLACEMENT   T/F/G/H: move   + / -: size   R: reset   F7: save'
+local COCKPIT_THROTTLE_HELP = 'COCKPIT A/B PLACEMENT   T/F/G/H: move   + / -: size   R: reset   F7: save'
+
+-- True when forward cockpit overlays should sit inside Altimeter (either with Enhanced HUD's
+-- visor layout, or in vanilla with CockpitSway enabled so they stay rigidly locked to SPEED / ALT).
+local function cockpitInAltimeter(mode, lookAround)
+    if lookAround == nil then lookAround = ui.lookAroundActive end
+    return (mode or ui.cameraMode) == 'Cockpit'
+        and not lookAround
+        and (enhancedHudActive or cfg.CockpitSway ~= 0)
+        and valid(ui.swayPanel)
+end
+
+-- True when forward cockpit overlays (Over-G, A/B) should use the Enhanced HUD visor layout
+-- (CockpitOverGPos*, CockpitThrottlePos*, 3-step F7 cycle).
+local function cockpitInGlass()
+    return enhancedHudActive and ui.cameraMode == 'Cockpit' and not ui.lookAroundActive and valid(ui.swayPanel)
+end
+
+-- True when forward first-person flight data should sit directly inside Altimeter so it moves
+-- locked with SPEED / ALT on every frame (zero lag/drift during head turns and lookbacks).
+local function fpInAltimeter(mode, lookAround)
+    if lookAround == nil then lookAround = ui.lookAroundActive end
+    return (mode or ui.cameraMode) == 'FirstPerson'
+        and not lookAround
+        and cfg.FirstPersonSway ~= 0
+        and valid(ui.swayPanel)
+end
+
+local function readAltimeterScale()
+    local x = valid(ui.swayPanel) and try(function() return ui.swayPanel.RenderTransform.Scale.X end)
+    if type(x) == 'number' and x > 0.05 and x < 20 then return x end
+    return 1
+end
+
+local function screenOverlayScale(mode, lookAround)
+    if fpInAltimeter(mode, lookAround) then
+        local altScale = readAltimeterScale()
+        return (ui.hudScale or altScale) / altScale
+    end
+    local onScreen = valid(ui.screenRoot) and valid(ui.screenOwner) and (mode ~= 'Cockpit' or lookAround)
+    return onScreen and (ui.hudScale or 1) or 1
+end
+
+local function activePlaceKeys()
+    if placeTarget == 'throttle' then return COCKPIT_THROTTLE_KEYS end
+    if placeTarget == 'overg' then
+        if cockpitInGlass() then return COCKPIT_OVERG_KEYS end
+        if ui.cameraMode == 'FirstPerson' and not ui.lookAroundActive then return FP_OVERG_KEYS end
+    end
+    return PLACE_KEYS[placeTarget]
+end
+
+local function overGPlacement()
+    if cockpitInGlass() then
+        return cfg.CockpitOverGPosX, cfg.CockpitOverGPosY, cfg.CockpitOverGScale
+    end
+    if ui.cameraMode == 'FirstPerson' and not ui.lookAroundActive then
+        return cfg.FirstPersonOverGPosX, cfg.FirstPersonOverGPosY, cfg.FirstPersonOverGScale
+    end
+    return cfg.OverGPosX, cfg.OverGPosY, cfg.OverGScale
+end
+
+local function hostCockpitOverlay(widget, configureSlot)
+    if not valid(widget) then return nil end
+    local inAlt = cockpitInAltimeter()
+    local target = inAlt and ui.swayPanel or ui.cockpitRoot
+    if not valid(target) then return nil end
+    local parent = try(function() return widget:GetParent() end)
+    if valid(parent) and parent:GetAddress() == target:GetAddress() then return nil end
+    pcall(function() widget:RemoveFromParent() end)
+    local slot = try(function() return target:AddChildToCanvas(widget) end)
+    if not valid(slot) then return nil end
+    configureSlot(slot)
+    if inAlt then pcall(function() slot:SetZOrder(1) end) end
+    ui.swayApplied = nil   -- re-zero RenderTranslation immediately when entering/leaving the glass
+    return slot
+end
+
+local function hostCockpitOverlays()
+    local set = ui.readoutSets and ui.readoutSets.Cockpit
+    if not set or ui.activeReadoutSet ~= set then return end
+    local overgSlot = hostCockpitOverlay(ui.overg, function(slot)
+        anchorTopEdge(slot, 0)
+        pcall(function() slot:SetAutoSize(false); slot:SetSize({ X = 0, Y = 0 }) end)
+    end)
+    if valid(overgSlot) then ui.overgSlot, set.overgSlot = overgSlot, overgSlot end
+    hostCockpitOverlay(ui.throttle, function(slot)
+        anchorTopEdge(slot, 1)
+        pcall(function() slot:SetAutoSize(false); slot:SetSize({ X = cfg.ThrottleBoxWidth, Y = cfg.ThrottleBoxHeight }) end)
+    end)
+end
+
+local function hostScreenOverlays(mode, lookAround)
+    local set = ui.readoutSets and ui.readoutSets.Screen
+    if not set or ui.activeReadoutSet ~= set then return end
+    local inAlt = fpInAltimeter(mode, lookAround)
+    local target = inAlt and ui.swayPanel or ui.screenRoot
+    if not valid(target) then return end
+    local function rehost(widget, configureSlot)
+        if not valid(widget) then return nil end
+        local parent = try(function() return widget:GetParent() end)
+        if valid(parent) and parent:GetAddress() == target:GetAddress() then return nil end
+        pcall(function() widget:RemoveFromParent() end)
+        local slot = try(function() return target:AddChildToCanvas(widget) end)
+        if not valid(slot) then return nil end
+        configureSlot(slot)
+        if inAlt then
+            pcall(function() slot:SetZOrder(1) end)
+        elseif valid(ui.screenOwner) then
+            pcall(function()
+                local ownerSlot = ui.screenOwner.Slot
+                if valid(ownerSlot) then slot:SetZOrder(ownerSlot:GetZOrder() + 1) end
+            end)
+        end
+        ui.swayApplied = nil
+        return slot
+    end
+    local overgSlot = rehost(ui.overg, function(slot)
+        anchorTopEdge(slot, 0)
+        pcall(function() slot:SetAutoSize(false); slot:SetSize({ X = 0, Y = 0 }) end)
+    end)
+    if valid(overgSlot) then ui.overgSlot, set.overgSlot = overgSlot, overgSlot end
+    rehost(ui.throttle, function(slot)
+        anchorTopEdge(slot, 1)
+        pcall(function() slot:SetAutoSize(false); slot:SetSize({ X = cfg.ThrottleBoxWidth, Y = cfg.ThrottleBoxHeight }) end)
+    end)
+end
+
+local function applyThrottleBorderThickness(effScale)
+    local set = ui.activeReadoutSet
+    local edges = set and set.throttleEdges
+    if not edges then return end
+    -- Keep borders at least ~1 physical pixel (2 HUD units) thick when scaled down (e.g. 0.60),
+    -- otherwise Slate can drop sub-pixel bottom/right edges in third-person.
+    local t = math.max(cfg.ThrottleBoxLine, math.ceil(2 / math.max(0.25, effScale or 1)))
+    if set.throttleLineWidth == t then return end
+    set.throttleLineWidth = t
+    local w, h = cfg.ThrottleBoxWidth, cfg.ThrottleBoxHeight
+    if valid(edges.top) then pcall(function() edges.top:SetSize({ X = w, Y = t }) end) end
+    if valid(edges.bottom) then pcall(function() edges.bottom:SetSize({ X = w, Y = t }) end) end
+    if valid(edges.left) then pcall(function() edges.left:SetSize({ X = t, Y = h }) end) end
+    if valid(edges.right) then pcall(function() edges.right:SetSize({ X = t, Y = h }) end) end
+end
+
+local function applyThrottlePlacement(mode, lookAround)
+    if not valid(ui.throttle) then return end
+    local slot = try(function() return ui.throttle.Slot end)
+    if not valid(slot) then return end
+    if cockpitInGlass() then
+        pcall(function()
+            slot:SetPosition({ X = cfg.CockpitThrottlePosX, Y = cfg.CockpitThrottlePosY })
+            ui.throttle:SetRenderTransformPivot({ X = 1, Y = 0 })
+            ui.throttle:SetRenderScale({ X = cfg.CockpitThrottleScale, Y = cfg.CockpitThrottleScale })
+        end)
+        applyThrottleBorderThickness(cfg.CockpitThrottleScale * readAltimeterScale())
+    else
+        local k = screenOverlayScale(mode, lookAround)
+        pcall(function()
+            slot:SetPosition({ X = cfg.ThrottlePosX * k, Y = 1080 + (cfg.ThrottlePosY - 1080) * k })
+            ui.throttle:SetRenderTransformPivot({ X = 1, Y = 0 })
+            ui.throttle:SetRenderScale({ X = k, Y = k })
+        end)
+        applyThrottleBorderThickness(k * (fpInAltimeter(mode, lookAround) and readAltimeterScale() or 1))
+    end
+end
 
 local function applyPlacement()
+    hostCockpitOverlays()
+    hostScreenOverlays(ui.cameraMode, ui.lookAroundActive)
     if valid(ui.boxSlot) then
         pcall(function() ui.boxSlot:SetPosition({ X = cfg.PosX, Y = cfg.PosY }) end)
     end
     if valid(ui.box) then
         pcall(function() ui.box:SetRenderScale({ X = cfg.Scale, Y = cfg.Scale }) end)
     end
+    local ox, oy, os = overGPlacement()
+    local okScale = fpInAltimeter(ui.cameraMode, ui.lookAroundActive) and screenOverlayScale(ui.cameraMode, ui.lookAroundActive) or 1
     if valid(ui.overgSlot) then
-        pcall(function() ui.overgSlot:SetPosition({ X = cfg.OverGPosX, Y = cfg.OverGPosY }) end)
+        pcall(function() ui.overgSlot:SetPosition({ X = ox * okScale, Y = 1080 + (oy - 1080) * okScale }) end)
     end
     if valid(ui.overg) then
-        pcall(function() ui.overg:SetRenderScale({ X = cfg.OverGScale, Y = cfg.OverGScale }) end)
+        pcall(function() ui.overg:SetRenderTransformPivot({ X = 0, Y = 0 }) end)
+        pcall(function() ui.overg:SetRenderScale({ X = os * okScale, Y = os * okScale }) end)
     end
+    if valid(ui.throttle) then applyThrottlePlacement(ui.cameraMode, ui.lookAroundActive) end
 
-    -- The help line sits under whatever is being placed.
+    -- The help line sits under whatever is being placed (or lower centre for glass copies so it
+    -- stays unclipped and readable regardless of where they are placed inside the visor).
     local onOverG = placing and placeTarget == 'overg'
-    local help = onOverG and OVERG_HELP
-        or (valid(ui.overg) and PLACEMENT_HELP:gsub('F7: save', 'F7: next (over-G warning)') or PLACEMENT_HELP)
+    local onThrottle = placing and placeTarget == 'throttle'
+    local inGlass = cockpitInGlass()
+    local hasNextThrottle = inGlass and valid(ui.throttle)
+    local help
+    if onThrottle then
+        help = COCKPIT_THROTTLE_HELP
+    elseif onOverG then
+        if inGlass then
+            help = COCKPIT_OVERG_HELP
+        elseif ui.cameraMode == 'FirstPerson' and not ui.lookAroundActive then
+            help = FP_OVERG_HELP
+        else
+            help = OVERG_HELP
+        end
+        if hasNextThrottle then help = help:gsub('F7: save', 'F7: next (A/B box)') end
+    else
+        help = valid(ui.overg) and PLACEMENT_HELP:gsub('F7: save', 'F7: next (over-G warning)')
+            or (hasNextThrottle and PLACEMENT_HELP:gsub('F7: save', 'F7: next (A/B box)') or PLACEMENT_HELP)
+    end
     if valid(ui.hint) and help ~= ui.hintText then
         ui.hintText = help
         pcall(function() ui.hint:SetText(FText(help)) end)
     end
     if valid(ui.hintSlot) then
         local x, y = cfg.PosX, cfg.PosY + HEIGHT * cfg.Scale + 6
-        if onOverG then x, y = cfg.OverGPosX, cfg.OverGPosY + cfg.OverGSize * 0.9 * cfg.OverGScale + 10 end
+        if (onOverG and inGlass) or onThrottle then
+            x, y = 0, 1560
+        elseif onOverG then
+            x, y = ox, oy + cfg.OverGSize * 0.9 * os + 10
+        end
         pcall(function() ui.hintSlot:SetPosition({ X = x, Y = y }) end)
     end
     if valid(ui.hint) then
-        local on = placing and (onOverG or not ui.shown or ui.shown.compass ~= false)
+        local on = placing and (onOverG or onThrottle or not ui.shown or ui.shown.compass ~= false)
         pcall(function() ui.hint:SetVisibility(on and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
     end
+end
+
+-- The original compass and its placement hint were added to the persistent HUD's Altimeter
+-- panel. Outside the cockpit, the HUD's visible readouts live under WorldToScreenDrawCanvas, so
+-- host the compass there as well (the same canvas the screen readout set uses). Cockpit keeps
+-- the original Altimeter parent so the visor's mask, scaling and sway still apply.
+local function hostCompass(mode)
+    local target = mode == 'Cockpit' and ui.cockpitRoot or ui.screenRoot
+    if not valid(target) then return end
+    local isScreen = valid(ui.screenRoot) and target:GetAddress() == ui.screenRoot:GetAddress()
+    local zOwner = isScreen and ui.screenOwner or nil
+    local function rehost(widget, configure)
+        if not valid(widget) then return end
+        local parent = try(function() return widget:GetParent() end)
+        if valid(parent) and parent:GetAddress() == target:GetAddress() then return end
+        pcall(function() widget:RemoveFromParent() end)
+        local slot = try(function() return target:AddChildToCanvas(widget) end)
+        if not valid(slot) then return end
+        configure(slot)
+        if valid(zOwner) then
+            pcall(function()
+                local ownerSlot = zOwner.Slot
+                if valid(ownerSlot) then slot:SetZOrder(ownerSlot:GetZOrder() + 1) end
+            end)
+        end
+        return slot
+    end
+    local boxSlot = rehost(ui.box, function(slot)
+        anchorTopCentre(slot)
+        pcall(function() slot:SetAutoSize(false) end)
+        pcall(function() slot:SetSize({ X = WIDTH, Y = HEIGHT }) end)
+        pcall(function() slot:SetPosition({ X = cfg.PosX, Y = cfg.PosY }) end)
+    end)
+    if valid(boxSlot) then ui.boxSlot = boxSlot end
+    local hintSlot = rehost(ui.hint, function(slot)
+        anchorTopCentre(slot)
+        pcall(function() slot:SetAutoSize(true) end)
+    end)
+    if valid(hintSlot) then ui.hintSlot = hintSlot end
 end
 
 local function clampScale(s) return math.max(0.5, math.min(2, s)) end
@@ -1935,7 +2492,7 @@ local function updateHeldKeys()
     heldFrames = heldFrames + 1
     local dt = cfg.UpdateMs / 1000
     local speed = cfg.MoveSpeed * (heldFrames * dt > 0.6 and 3 or 1)
-    local k = PLACE_KEYS[placeTarget]
+    local k = activePlaceKeys()
     cfg[k.x] = cfg[k.x] + dx * speed * dt
     cfg[k.y] = cfg[k.y] + dy * speed * dt
     if ds ~= 0 then cfg[k.s] = clampScale(cfg[k.s] + ds * 0.6 * dt) end
@@ -1962,6 +2519,8 @@ local function togglePlacement()
         end
     elseif placeTarget == 'compass' and valid(ui.overg) then
         placeTarget = 'overg'      -- shown as a preview even in a view where it's switched off
+    elseif (placeTarget == 'compass' or placeTarget == 'overg') and cockpitInGlass() and valid(ui.throttle) then
+        placeTarget = 'throttle'   -- cockpit glass A/B preview
     else
         placing, placeTarget = false, 'compass'
         saveSettings()
@@ -1972,7 +2531,7 @@ end
 
 local function resetPlacement()
     if not placing then return end
-    local k = PLACE_KEYS[placeTarget]
+    local k = activePlaceKeys()
     cfg[k.x], cfg[k.y], cfg[k.s] = DEFAULTS[k.x], DEFAULTS[k.y], DEFAULTS[k.s]
     applyPlacement()
 end
@@ -1981,7 +2540,7 @@ end
 local function stepMove(dx, dy)
     return onKey(function()
         if not placing or heldInputWorks then return end
-        local k = PLACE_KEYS[placeTarget]
+        local k = activePlaceKeys()
         cfg[k.x] = cfg[k.x] + dx * cfg.MoveStep
         cfg[k.y] = cfg[k.y] + dy * cfg.MoveStep
         applyPlacement()
@@ -1991,7 +2550,7 @@ end
 local function stepResize(d)
     return onKey(function()
         if not placing or heldInputWorks then return end
-        local k = PLACE_KEYS[placeTarget]
+        local k = activePlaceKeys()
         cfg[k.s] = clampScale(math.floor((cfg[k.s] + d) * 20 + 0.5) / 20)
         applyPlacement()
     end)
@@ -2049,23 +2608,115 @@ pcall(function() RegisterKeyBind(Key.SUBTRACT, stepResize(-0.05)) end)
 -- this view (or switched off) leaves no gap. Re-applied only when what's shown changes.
 local STACKS = {
     { keys = { 'mach', 'aoa', 'gmeter' }, x = 'FlightDataX', y = 'FlightDataY' },
-    { keys = { 'cue', 'cueSp1', 'cueSp2', 'flare' }, x = 'WeaponsX', y = 'WeaponsY' },
+    { keys = { 'vsi', 'cue', 'cueSp1', 'cueSp2', 'flare' }, x = 'WeaponsX', y = 'WeaponsY' },
 }
-local function layoutStacks(shown)
-    for _, stack in ipairs(STACKS) do
-        local y = cfg[stack.y]
+local function lookAroundOffsets(mode)
+    if mode == 'FirstPerson' then
+        return cfg.FirstPersonLookAroundOffsetX, cfg.FirstPersonLookAroundOffsetY
+    end
+    return cfg.LookAroundOffsetX, cfg.LookAroundOffsetY
+end
+
+local function layoutStacks(shown, mode, lookAround)
+    local hudScale = ui.hudScale or 1
+    -- With Enhanced HUD, cockpit rows use the side-by-side visor layout inside Altimeter; without
+    -- it, cockpit keeps the classic side-column positions on RootPanel. Look-around uses its own
+    -- scaled screen layer with the active view's layout as the base.
+    local inGlass = enhancedHudActive and mode == 'Cockpit' and valid(ui.swayPanel)
+    local onLayer = lookAround and valid(ui.lookAroundRoot) and true or false
+    local inAlt = not onLayer and (fpInAltimeter(mode, lookAround) or (not inGlass and cockpitInAltimeter(mode, lookAround)))
+    local altScale = (inAlt and mode == 'FirstPerson') and readAltimeterScale() or 1
+    for stackIndex, stack in ipairs(STACKS) do
+        local target = mode == 'Cockpit' and ui.cockpitRoot or ui.screenRoot
+        if onLayer then target = ui.lookAroundRoot
+        elseif inGlass or inAlt then target = ui.swayPanel end
+        local y, x = cfg[stack.y], cfg[stack.x]
+        if inGlass then
+            -- Two vertical groups sharing the lower part of the visor HUD.
+            y = cfg.BottomHudY
+        end
         for _, key in ipairs(stack.keys) do
             local w = ui[key]
             if valid(w) and shown[key] then
+                local parent = try(function() return w:GetParent() end)
+                if valid(target) and (not valid(parent) or parent:GetAddress() ~= target:GetAddress()) then
+                    pcall(function() w:RemoveFromParent() end)
+                    local newSlot = try(function() return target:AddChildToCanvas(w) end)
+                    if valid(newSlot) then
+                        if inAlt then
+                            pcall(function() newSlot:SetZOrder(1) end)
+                        elseif valid(ui.screenRoot) and target:GetAddress() == ui.screenRoot:GetAddress() and valid(ui.screenOwner) then
+                            pcall(function()
+                                local ownerSlot = ui.screenOwner.Slot
+                                if valid(ownerSlot) then newSlot:SetZOrder(ownerSlot:GetZOrder() + 1) end
+                            end)
+                        end
+                    end
+                end
                 local slot = try(function() return w.Slot end)
                 if valid(slot) then
-                    local x, top = cfg[stack.x], y
-                    pcall(function() slot:SetPosition({ X = x, Y = top }) end)
+                    local itemX, top = x, y
+                    if inGlass then
+                        local spread = (cfg.BottomGroupGap - 410) / 2
+                        itemX = stackIndex == 1 and (-160 - spread) or (155 + spread)
+                    elseif key == 'vsi' then
+                        itemX, top = cfg.VSIPosX, cfg.VSIPosY
+                    end
+                    if onLayer then
+                        -- Only the look-around copy moves; the active view's layout is the base.
+                        -- Positive X widens the gap between the two groups to clear the detached stock readouts.
+                        local offX, offY = lookAroundOffsets(mode)
+                        if stackIndex == 1 then
+                            itemX = itemX - offX
+                        else
+                            itemX = itemX + offX
+                        end
+                        top = top + offY
+                    end
+                    -- Rows on the screen are shrunk toward the screen centre (1080 HUD units down),
+                    -- like SPEED / ALT. Cockpit glass rows are scaled by Altimeter, look-around rows
+                    -- by the look-around layer, and first-person rows in Altimeter compensate for
+                    -- Altimeter's Center scale so they stay at ReadoutSize / HudScale.
+                    local onScreen = valid(target) and valid(ui.screenOwner)
+                        and not onLayer and not inGlass and not inAlt and mode ~= 'Cockpit'
+                    local k = (inAlt and mode == 'FirstPerson') and (hudScale / altScale) or (onScreen and hudScale or 1)
+                    itemX, top = itemX * k, 1080 + (top - 1080) * k
+                    pcall(function() w:SetRenderTransformPivot({ X = 0, Y = 0 }) end)
+                    pcall(function() w:SetRenderScale({ X = k, Y = k }) end)
+                    pcall(function() anchorTopEdge(slot, 0) end)
+                    pcall(function() slot:SetAutoSize(false); slot:SetSize({ X = 0, Y = 0 }) end)
+                    pcall(function() slot:SetPosition({ X = itemX, Y = top }) end)
                 end
-                y = y + cfg.LineSpacing
+                if key ~= 'vsi' or inGlass then
+                    y = y + ((inGlass and stackIndex == 1) and cfg.FlightLineSpacing or cfg.LineSpacing)
+                end
             end
         end
+        if valid(target) then pcall(function() target:InvalidateLayoutAndVolatility() end) end
     end
+end
+
+-- Keep the selected-weapon marker column only in views where Show all weapons is enabled.
+-- Rows are built with marker capacity if any view needs it, so move the text slots when switching
+-- between per-view layouts instead of leaving a blank marker-width indent behind.
+local function layoutWeaponCueColumns(allWeapons)
+    local set = ui.activeReadoutSet
+    if not set then return end
+    if ui.cueLayoutSet == set and ui.cueLayoutAllWeapons == allWeapons then return end
+    local function placeParts(parts, hasMarkerColumn)
+        if not hasMarkerColumn or not parts or #parts ~= 3 then return end
+        local nameX = allWeapons and cfg.CueMarkerWidth or 0
+        local infoX = nameX + cfg.CueInfoX
+        pcall(function() parts[1].slot:SetPosition({ X = 0, Y = 0 }) end)
+        pcall(function() parts[2].slot:SetPosition({ X = nameX, Y = 0 }) end)
+        pcall(function() parts[3].slot:SetPosition({ X = infoX, Y = 0 }) end)
+    end
+    for _, row in ipairs(set.cueRows or {}) do
+        placeParts(row.parts, row.hasMarkerColumn)
+    end
+    -- The flare label uses the same name/status columns, so match the active weapon layout.
+    placeParts(set.flareParts, set.flareParts and #set.flareParts == 3)
+    ui.cueLayoutSet, ui.cueLayoutAllWeapons = set, allWeapons
 end
 
 local function setPartVisible(key, on)
@@ -2073,7 +2724,7 @@ local function setPartVisible(key, on)
     if key == 'compass' then
         setTapeVisible(on)
         if valid(ui.hint) then
-            local hint = placing and (on or placeTarget == 'overg')
+            local hint = placing and (on or placeTarget == 'overg' or placeTarget == 'throttle')
             pcall(function() ui.hint:SetVisibility(hint and VIS_HIT_TEST_INVISIBLE or VIS_COLLAPSED) end)
         end
     elseif key == 'ladder' then
@@ -2091,6 +2742,9 @@ end
 local SP_ROWS = { cueSp1 = 'sp1', cueSp2 = 'sp2' }
 
 local function hideCompass()
+    for _, set in pairs(ui.readoutSets or {}) do hideReadoutSet(set) end
+    setLookAroundLayer(false)
+    ui.lookAroundActive, ui.lookAround, ui.readoutsOnScreen = false, false, false
     if ui.visible ~= false then
         for _, item in ipairs(VIEW_ITEMS) do setPartVisible(item.key, false) end
         for key in pairs(SP_ROWS) do setPartVisible(key, false) end
@@ -2099,28 +2753,118 @@ local function hideCompass()
     ui.visible, ui.shown = false, {}
 end
 
+-- Matches the look-around layer to the detached screen readouts using ui.hudScale
+-- (Enhanced HUD's ReadoutSize, or cfg.HudScale if > 0) around the screen centre rather than
+-- Altimeter's scale (Enhanced HUD's Center / pitch ladder size). Rotation and sway are left out.
+local function updateLookAroundLayer()
+    local layer = ui.lookAroundRoot
+    if not valid(layer) then return end
+    local sx, sy = 1, 1
+    local s = ui.hudScale
+    if type(s) == 'number' and s > 0.05 and s < 20 then sx, sy = s, s end
+    local desc = string.format('readout scale %.2f, layer fills the screen canvas', sx)
+    local sig = desc .. '|' .. string.format('%.4f,%.4f', sx, sy)
+    ui.lookAroundScaleX, ui.lookAroundScaleY = sx, sy
+    if ui.lookAroundGeo == sig then return end
+    ui.lookAroundGeo, ui.lookAroundGeoDesc = sig, desc
+    -- The layer keeps the stretch-to-fill slot it was built with, so its rows are placed from the
+    -- same top centre as the third-person ones. Only its scale changes. It gets no translation or
+    -- rotation: the detached screen readouts are fixed.
+    pcall(function() layer:SetRenderTransformPivot({ X = 0.5, Y = 0.5 }) end)
+    pcall(function() layer:SetRenderScale({ X = sx, Y = sy }) end)
+end
+
+-- The scale Enhanced HUD draws SPEED / ALT at: the render scales of the panels that hold the ALT
+-- label right now, multiplied together. Which panel carries it differs by view (in third-person it
+-- is not the Altimeter), so follow the label's parents, as stockReadoutsOnScreen does.
+-- HudScale above 0 overrides it.
+local function readHudScale()
+    if cfg.HudScale > 0 then return cfg.HudScale end
+    local w, total = ui.anchor, 1
+    for _ = 1, 16 do
+        if not valid(w) then break end
+        local x = try(function() return w.RenderTransform.Scale.X end)
+        if type(x) == 'number' and x > 0.05 and x < 20 then total = total * x end
+        w = try(function() return w:GetParent() end)
+    end
+    return math.floor(total * 20 + 0.5) / 20   -- to the nearest 0.05, so a slight wobble is ignored
+end
+
+local LOOK_AROUND_HIDE_KEYS = {
+    mach = true, aoa = true, gmeter = true, overg = true,
+    throttle = true, vsi = true, cue = true, flare = true,
+}
+
 local function showCompass(mode)
+    hostCompass(mode)
+    local lookAround = (mode == 'Cockpit' or mode == 'FirstPerson') and ui.lookAround == true
+        and valid(ui.lookAroundRoot) and ui.readoutSets ~= nil and ui.readoutSets.LookAround ~= nil
+    local hideFpLookAround = mode == 'FirstPerson' and ui.readoutsOnScreen == true and cfg.FirstPersonLookAround == 0
+    if not ui.hudScale or frame % 3 == 0 or mode ~= ui.hudScaleMode or lookAround ~= ui.hudScaleLookAround then
+        local scale = readHudScale()
+        local altScale = fpInAltimeter(mode, lookAround) and readAltimeterScale() or nil
+        ui.hudScaleMode, ui.hudScaleLookAround = mode, lookAround
+        if scale ~= ui.hudScale then
+            log(string.format('HUD scale %.2f (%s%s)', scale, tostring(mode), lookAround and ', look-around' or ''))
+            ui.hudScale, ui.visible = scale, nil
+        end
+        if altScale ~= ui.fpAltScale then
+            ui.fpAltScale, ui.visible = altScale, nil
+        end
+    end
+    if lookAround then updateLookAroundLayer() end
+    if activateReadoutSet(mode, lookAround) then applyPlacement() end
     local shown, parts = {}, {}
     for _, item in ipairs(VIEW_ITEMS) do
         local on = shownInView(item, mode)
+        if hideFpLookAround and LOOK_AROUND_HIDE_KEYS[item.key] then on = false end
         if item.key == 'compass' then on = on and live.compass end
         if item.key == 'ladder' then on = on and live.ladder end
         if item.key == 'overg' and placing and placeTarget == 'overg' then on = true end   -- preview
+        if item.key == 'throttle' and placing and placeTarget == 'throttle' then on = true end   -- preview
         shown[item.key] = on
         parts[#parts + 1] = on and '1' or '0'
     end
     -- Weapon lines hidden while empty (HideEmptyWeapons, see updateWeaponCue). shown.cue stays the
     -- weapon status's own switch, so the lines keep updating; only what's on screen changes.
     local hidden = ui.cueHidden or {}
+    local allWeapons = allWeaponsFor(mode)
+    layoutWeaponCueColumns(allWeapons)
     for key, slot in pairs(SP_ROWS) do
-        local on = (shown.cue and ui.cueEquipped and ui.cueEquipped[slot] and not hidden[slot]) and true or false
+        local on = (allWeapons and shown.cue and ui.cueEquipped and ui.cueEquipped[slot] and not hidden[slot]) and true or false
         shown[key] = on
         parts[#parts + 1] = on and (key .. '1') or (key .. '0')
     end
     local mslLine = (shown.cue and not hidden.normal) and true or false
     parts[#parts + 1] = mslLine and 'm1' or 'm0'
-    local key = table.concat(parts) .. (placing and ('p' .. placeTarget) or '')
-    if ui.visible == key then return end
+    local key = table.concat(parts) .. ':' .. tostring(mode) .. (placing and ('p' .. placeTarget) or '')
+        .. (lookAround and ':LA' or (hideFpLookAround and ':LAH' or ''))
+    -- The game and Enhanced HUD can reapply visibility while the camera view stays the same
+    -- (notably around pause / resume). Reassert our state periodically instead of trusting the
+    -- cached key indefinitely.
+    if ui.visible == key and frame % 30 ~= 0 then return end
+    local viewKey = tostring(mode) .. (lookAround and '+lookaround' or (hideFpLookAround and '+lookaround-hidden' or ''))
+    if ui.lastLoggedView ~= viewKey then
+        ui.lastLoggedView = viewKey
+        log(string.format('View %s%s: Mach=%s AoA=%s G=%s VS=%s Weapons=%s Flares=%s',
+            tostring(mode), lookAround and ' (look-around)' or (hideFpLookAround and ' (look-around hidden)' or ''),
+            tostring(shown.mach), tostring(shown.aoa), tostring(shown.gmeter), tostring(shown.vsi),
+            tostring(shown.cue), tostring(shown.flare)))
+    end
+    local laTag = tostring(mode) .. (lookAround and ':LA' or (hideFpLookAround and ':LAH' or ':FWD'))
+    if ui.lastLoggedLookAround ~= laTag then
+        ui.lastLoggedLookAround = laTag
+        if lookAround then
+            local offX, offY = lookAroundOffsets(mode)
+            log(string.format('%s look-around: flight data on the screen layer (%s, shift %d,%d)',
+                mode, ui.lookAroundGeoDesc or 'unknown geometry', offX, offY))
+        elseif hideFpLookAround then
+            log('FirstPerson look-around: flight data hidden (FirstPersonLookAround = 0)')
+        elseif mode == 'Cockpit' or mode == 'FirstPerson' then
+            log(string.format('%s forward: flight data on the %s HUD',
+                mode, mode == 'Cockpit' and 'cockpit' or 'first-person'))
+        end
+    end
     for _, item in ipairs(VIEW_ITEMS) do
         setPartVisible(item.key, (item.key == 'cue') and mslLine or shown[item.key])
     end
@@ -2128,7 +2872,57 @@ local function showCompass(mode)
     local layout = {}
     for k, v in pairs(shown) do layout[k] = v end
     layout.cue = mslLine
-    layoutStacks(layout)
+    layoutStacks(layout, mode, lookAround)
+    if mode == 'Cockpit' and not lookAround then
+        hostCockpitOverlays()
+        local ox, oy, os = overGPlacement()
+        if valid(ui.overgSlot) then pcall(function() ui.overgSlot:SetPosition({ X = ox, Y = oy }) end) end
+        if valid(ui.overg) then
+            pcall(function() ui.overg:SetRenderTransformPivot({ X = 0, Y = 0 }) end)
+            pcall(function() ui.overg:SetRenderScale({ X = os, Y = os }) end)
+        end
+    elseif not lookAround then
+        hostScreenOverlays(mode, lookAround)
+        local ox, oy, os = overGPlacement()
+        local okScale = fpInAltimeter(mode, lookAround) and screenOverlayScale(mode, lookAround) or 1
+        if valid(ui.overgSlot) then pcall(function() ui.overgSlot:SetPosition({ X = ox * okScale, Y = 1080 + (oy - 1080) * okScale }) end) end
+        if valid(ui.overg) then
+            pcall(function() ui.overg:SetRenderTransformPivot({ X = 0, Y = 0 }) end)
+            pcall(function() ui.overg:SetRenderScale({ X = os * okScale, Y = os * okScale }) end)
+        end
+    end
+    applyThrottlePlacement(mode, lookAround)
+    if ui.lastLoggedLayoutView ~= viewKey then
+        ui.lastLoggedLayoutView = viewKey
+        for _, name in ipairs({ 'mach', 'aoa', 'gmeter', 'vsi', 'cue', 'flare' }) do
+            local widget = ui[name]
+            local state = valid(widget) and try(function() return widget:GetVisibility() end) or 'missing'
+            local parent = valid(widget) and try(function() return widget:GetParent() end) or nil
+            local parentName = valid(parent) and try(function() return parent:GetFName():ToString() end) or 'missing'
+            local parentState = valid(parent) and try(function() return parent:GetVisibility() end) or 'missing'
+            local position = valid(widget) and try(function()
+                local slot = widget.Slot
+                return slot and slot:GetPosition()
+            end) or nil
+            log(string.format('Placed widget %s: visibility=%s parent=%s parentVisibility=%s position=%s,%s', name,
+                tostring(state), tostring(parentName), tostring(parentState), tostring(position and position.X),
+                tostring(position and position.Y)))
+        end
+        local box = ui.box
+        if valid(box) then
+            local state = try(function() return box:GetVisibility() end) or 'missing'
+            local parent = try(function() return box:GetParent() end) or nil
+            local parentName = valid(parent) and try(function() return parent:GetFName():ToString() end) or 'missing'
+            local parentState = valid(parent) and try(function() return parent:GetVisibility() end) or 'missing'
+            local position = try(function()
+                local slot = box.Slot
+                return slot and slot:GetPosition()
+            end) or nil
+            log(string.format('Placed compass: visibility=%s parent=%s parentVisibility=%s position=%s,%s',
+                tostring(state), tostring(parentName), tostring(parentState), tostring(position and position.X),
+                tostring(position and position.Y)))
+        end
+    end
     if not shown.gmeter and not shown.overg then resetGMeter() end
     if shown.compass and not (ui.shown and ui.shown.compass) then ui.lastHeading = nil end
     if shown.ladder and not (ui.shown and ui.shown.ladder) then ui.ladderPitch, ui.ladderRoll = nil, nil end
@@ -2138,14 +2932,47 @@ end
 -- Takes every widget this mod added out of the HUD, so the next tick builds them again with the
 -- current settings (used after a change in the Mod Settings menu).
 local function removeHud()
-    for _, key in ipairs({ 'box', 'hint', 'ladder', 'waterline', 'mach', 'aoa', 'gmeter', 'overg', 'throttle', 'vsi', 'cue', 'cueSp1', 'cueSp2', 'flare' }) do
+    for _, set in pairs(ui.readoutSets or {}) do
+        for _, key in ipairs(READOUT_WIDGET_FIELDS) do
+            local widget = set[key]
+            if valid(widget) then pcall(function() widget:RemoveFromParent() end) end
+        end
+    end
+    for _, key in ipairs({ 'box', 'hint', 'ladder', 'waterline' }) do
         local w = ui[key]
         if valid(w) then pcall(function() w:RemoveFromParent() end) end
         ui[key] = nil
     end
-    ui.cueRows = nil
+    if valid(ui.lookAroundRoot) then pcall(function() ui.lookAroundRoot:RemoveFromParent() end) end
+    for _, key in ipairs(READOUT_SET_FIELDS) do ui[key] = nil end
+    ui.readoutSets, ui.activeReadoutSet, ui.lookAroundRoot, ui.lookAroundSlot = nil, nil, nil, nil
+    ui.cockpitRoot, ui.screenRoot, ui.screenOwner, ui.swayPanel = nil, nil, nil, nil
     ui.anchor, ui.visible, ui.lastHeading, ui.ladderPitch, ui.ladderRoll = nil, nil, nil, nil, nil
+    ui.lastLoggedView, ui.lastLoggedLayoutView, ui.lastLoggedLookAround = nil, nil, nil
+    ui.lookAround, ui.readoutsOnScreen, ui.lookAroundActive, ui.lookAroundLayerOn = false, false, false, nil
+    ui.lookAroundScaleX, ui.lookAroundScaleY, ui.lookAroundGeo, ui.lookAroundGeoDesc = nil, nil, nil, nil
+    ui.hudScale, ui.hudScaleMode, ui.hudScaleLookAround, ui.fpAltScale = nil, nil, nil, nil
+    ui.swayApplied, ui.swayProjected, ui.swayMode, ui.swayLookAround = nil, nil, nil, nil
     lastBuildAttempt = -1000   -- rebuild straight away, not after the usual ~2 s wait
+end
+
+-- True while the stock SPEED / ALT panel has been moved off the cockpit HUD onto the screen canvas
+-- (Enhanced HUD's FixedReadouts / RelativeBearing look-around). It checks the ALT label's actual
+-- parent, so it switches together with the stock readouts: forward -> Altimeter, look-around ->
+-- WorldToScreenDrawCanvas. Without Enhanced HUD (or with FixedReadouts off) the label stays on the
+-- cockpit HUD, so this is false.
+local function stockReadoutsOnScreen()
+    if not (valid(ui.anchor) and valid(ui.screenRoot) and valid(ui.screenOwner)) then return false end
+    local w, sway = ui.anchor, ui.swayPanel
+    for _ = 1, 16 do
+        local parent = try(function() return w:GetParent() end)
+        if not valid(parent) then return false end
+        local address = parent:GetAddress()
+        if valid(sway) and address == sway:GetAddress() then return false end
+        if address == ui.screenRoot:GetAddress() then return true end
+        w = parent
+    end
+    return false
 end
 
 -- Moves the readouts (and the compass) with the game's HUD sway in the cockpit and first-person
@@ -2160,19 +2987,51 @@ local function followHudSway(mode)
     if (follow or mode == 'ThirdPerson') and valid(ui.swayPanel) then
         local t = try(function() local v = ui.swayPanel.RenderTransform.Translation; return { X = v.X, Y = v.Y } end)
         if t then
-            if mode == 'ThirdPerson' then ui.swayRest = t end   -- where it rests (it never sways here)
-            local rest = ui.swayRest or { X = 1920, Y = 1080 }
+            if mode == 'ThirdPerson' then
+                ui.swayRestByMode.ThirdPerson = t
+            elseif not ui.swayRestByMode[mode] and not ui.readoutsOnScreen then
+                -- Never latch a resting point while looking away (Altimeter is far off-centre then).
+                -- Prefer the true centre of Altimeter's slot (e.g. 1920,1080 on 3840x2160) so
+                -- entering FirstPerson mid-turn does not permanently offset forward readouts.
+                local sz = try(function()
+                    local s = ui.swayPanel.Slot:GetSize()
+                    return { X = s.X, Y = s.Y }
+                end)
+                local rest = (sz and sz.X > 0 and sz.Y > 0)
+                    and { X = sz.X * 0.5, Y = sz.Y * 0.5 }
+                    or ui.swayRestByMode.ThirdPerson
+                    or t
+                ui.swayRestByMode[mode] = rest
+            end
+            local rest = ui.swayRestByMode[mode] or ui.swayRestByMode.ThirdPerson or t
             if follow then dx, dy = t.X - rest.X, t.Y - rest.Y end
         end
     end
     local a = ui.swayApplied
-    if a and math.abs(a.X - dx) < 0.05 and math.abs(a.Y - dy) < 0.05 then return end
-    local offset = { X = dx, Y = dy }
+    local projected = cockpitInAltimeter(mode, ui.lookAroundActive) or fpInAltimeter(mode, ui.lookAroundActive)
+    local onLookAround = (mode == 'Cockpit' or mode == 'FirstPerson') and ui.lookAroundActive and true or false
+    if a and ui.swayMode == mode and ui.swayProjected == projected
+        and ui.swayLookAround == onLookAround
+        and math.abs(a.X - dx) < 0.05 and math.abs(a.Y - dy) < 0.05 then return end
     for _, key in ipairs(SWAY_WIDGETS) do
         local w = ui[key]
-        if valid(w) then pcall(function() w:SetRenderTranslation(offset) end) end
+        if valid(w) then
+            local parent = try(function() return w:GetParent() end)
+            local onProjectedCanvas = projected and valid(parent) and valid(ui.swayPanel)
+                and parent:GetAddress() == ui.swayPanel:GetAddress()
+            -- Rows on the look-around layer (and its over-G / A/B overlays on the screen canvas)
+            -- are screen-fixed, like the detached stock readouts.
+            local onLayerCanvas = valid(parent) and valid(ui.lookAroundRoot)
+                and parent:GetAddress() == ui.lookAroundRoot:GetAddress()
+            local onScreenCanvas = valid(parent) and valid(ui.screenRoot)
+                and parent:GetAddress() == ui.screenRoot:GetAddress()
+            local screenFixed = onProjectedCanvas
+                or (onLookAround and (onLayerCanvas or onScreenCanvas))
+            local offset = screenFixed and { X = 0, Y = 0 } or { X = dx, Y = dy }
+            pcall(function() w:SetRenderTranslation(offset) end)
+        end
     end
-    ui.swayApplied = offset
+    ui.swayApplied, ui.swayProjected, ui.swayMode, ui.swayLookAround = { X = dx, Y = dy }, projected, mode, onLookAround
 end
 
 local function tick()
@@ -2193,14 +3052,33 @@ local function tick()
     updateHeldKeys()
 
     -- The HUD is rebuilt for every mission; rebuild the tape whenever it's gone.
-    if not (valid(ui.box) and valid(ui.anchor)) then
+    -- The panel the cockpit parts are built on can disappear while the rest stays: rebuild then too.
+    if not (valid(ui.box) and valid(ui.anchor) and valid(ui.cockpitRoot)) then
+        if ui.box or ui.anchor then removeHud() end
         ui.box = nil
         if not buildTape() then return end
         applyPlacement()
     end
 
-    -- What shows depends on the camera view (checked every 3rd frame) and its settings.
-    if frame % 3 == 0 or not ui.cameraMode then ui.cameraMode = getCameraMode(pawn) end
+    -- Camera view is checked every 3rd frame; while in cockpit or first-person, watch
+    -- stockReadoutsOnScreen() every frame so our swap happens on the same frame as Enhanced HUD.
+    if frame % 3 == 0 or not ui.cameraMode then
+        ui.cameraMode = getCameraMode(pawn)
+    end
+    if ui.cameraMode == 'Cockpit' or ui.cameraMode == 'FirstPerson' then
+        ui.readoutsOnScreen = stockReadoutsOnScreen()
+        if ui.readoutsOnScreen and not enhancedHudActive then
+            enhancedHudActive, ui.visible = true, nil
+            log('Enhanced HUD: detected at runtime (cockpit visor layout enabled)')
+        end
+        local laEnabled = (ui.cameraMode == 'Cockpit' and cfg.CockpitLookAround ~= 0)
+            or (ui.cameraMode == 'FirstPerson' and cfg.FirstPersonLookAround ~= 0)
+        ui.lookAround = laEnabled
+            and ui.readoutSets ~= nil and ui.readoutSets.LookAround ~= nil
+            and ui.readoutsOnScreen
+    else
+        ui.readoutsOnScreen, ui.lookAround = false, false
+    end
     showCompass(ui.cameraMode)
     local shown = ui.shown
     followHudSway(ui.cameraMode)   -- every frame, so the readouts move in step with SPEED / ALT
@@ -2236,12 +3114,14 @@ end
 
 --------------------------------------------------------------------------------------------------
 -- Optional in-game settings menu: "Simple Mod Settings" (AC8ModSettings).
--- If it's installed, this mod's main switches appear under Mod Settings in the main menu and the
--- pause menu; choices are saved by that framework, not in config.ini. Without it, nothing here
--- runs and config.ini works as before. Position and placement stay in config.ini / F7.
+-- If it's installed, this mod's switches and layout/overlay sliders appear under Mod Settings in
+-- the main menu and the pause menu; choices are saved by that framework, not in config.ini.
+-- Without it, nothing here runs and config.ini / F7 work as before.
 --------------------------------------------------------------------------------------------------
 
 -- Menu field -> config.ini key. Booleans are stored as 1 / 0 in cfg.
+-- Positions and sizes that F7 sets are left out on purpose: the menu's saved value would
+-- override what F7 wrote to config.ini.
 local MENU_FIELDS = {
     { id = 'compass', key = 'ShowCompass', section = 'navigation', type = 'boolean', label = 'Compass',
       description = 'Heading tape above the crosshair. F9 toggles it for this session.' },
@@ -2305,13 +3185,53 @@ local MENU_FIELDS = {
       fromCfg = function(n) return n == 1 and 'fpm' or 'mps' end },
     { id = 'afterburner', key = 'ShowThrottle', section = 'flight', type = 'boolean', label = 'Afterburner (A/B)',
       description = 'Boxed A/B above SPEED while the afterburner is lit.' },
+    { id = 'hud_scale', key = 'HudScale', section = 'flight', type = 'number', label = 'Side column scale',
+      description = '0 = follow the scale of SPEED / ALT. Otherwise a fixed scale.',
+      min = 0, max = 1.5, step = 0.05, control = 'slider' },
     { id = 'flight_size', key = 'GMeterSize', section = 'flight', type = 'integer', label = 'Flight data text size',
       min = 20, max = 60, step = 1 },
+    { id = 'flight_line_spacing', key = 'FlightLineSpacing', section = 'enhanced_hud', type = 'integer', label = 'Cockpit: flight row spacing',
+      description = 'Vertical gap between Mach, angle of attack, and G inside the cockpit visor.',
+      min = 10, max = 300, step = 5, control = 'slider' },
+    { id = 'bottom_hud_y', key = 'BottomHudY', section = 'enhanced_hud', type = 'integer', label = 'Cockpit: flight data position',
+      description = 'Moves the flight data in the cockpit up or down. Higher = lower.',
+      min = -2400, max = 2400, step = 10, control = 'slider' },
+    { id = 'bottom_group_gap', key = 'BottomGroupGap', section = 'enhanced_hud', type = 'integer', label = 'Cockpit: group spacing',
+      description = 'Space between the left and right data in the cockpit. Higher = further apart.',
+      min = 0, max = 1600, step = 10, control = 'slider' },
+    { id = 'cockpit_look_around', key = 'CockpitLookAround', section = 'enhanced_hud', type = 'boolean',
+      label = 'Cockpit: flight data while looking around',
+      description = '[ON] Keep your flight data on screen while looking around. [OFF] Show it only when looking forward.' },
+    { id = 'look_around_offset_x', key = 'LookAroundOffsetX', section = 'enhanced_hud', type = 'integer', label = 'Cockpit: look-around group spacing',
+      description = 'Space between the left and right data while looking around. Higher = further apart. 0 = same as looking forward.',
+      min = -1200, max = 1600, step = 10, control = 'slider',
+      hiddenWhen = { setting = 'cockpit_look_around', equals = false } },
+    { id = 'look_around_offset_y', key = 'LookAroundOffsetY', section = 'enhanced_hud', type = 'integer', label = 'Cockpit: look-around vertical shift',
+      description = 'Moves the data while looking around. Higher = lower on screen. 0 = same height as looking forward.',
+      min = -1200, max = 1200, step = 10, control = 'slider',
+      hiddenWhen = { setting = 'cockpit_look_around', equals = false } },
+    { id = 'first_person_look_around', key = 'FirstPersonLookAround', section = 'enhanced_hud', type = 'boolean',
+      label = 'First-person: flight data while looking around',
+      description = '[ON] Keep your flight data on screen while looking around. [OFF] Show it only when looking forward.' },
+    { id = 'fp_look_around_offset_x', key = 'FirstPersonLookAroundOffsetX', section = 'enhanced_hud', type = 'integer', label = 'First-person: look-around group spacing',
+      description = 'Space between the left and right data while looking around. Higher = further apart. 0 = same as looking forward.',
+      min = -1200, max = 1600, step = 10, control = 'slider',
+      hiddenWhen = { setting = 'first_person_look_around', equals = false } },
+    { id = 'fp_look_around_offset_y', key = 'FirstPersonLookAroundOffsetY', section = 'enhanced_hud', type = 'integer', label = 'First-person: look-around vertical shift',
+      description = 'Moves the data while looking around. Higher = lower on screen. 0 = same height as looking forward.',
+      min = -1200, max = 1200, step = 10, control = 'slider',
+      hiddenWhen = { setting = 'first_person_look_around', equals = false } },
 
     { id = 'weapon_cue', key = 'ShowWeaponCue', section = 'weapons', type = 'boolean', label = 'Weapon status',
       description = 'Under ALT. RDY / RLD with the reload time, or OUT.' },
     { id = 'all_weapons', key = 'ShowAllWeapons', section = 'weapons', type = 'boolean', label = 'Show all weapons',
       description = '[ON] MSL and each special weapon on its own line, > on the selected one. [OFF] Selected weapon only.' },
+    { id = 'weapon_count', key = 'ShowWeaponCount', section = 'weapons', type = 'boolean', label = 'Show salvo counts',
+      description = '[ON] Show counts such as 2/2. [OFF] Show RDY / RLD status and timers without counts.' },
+    { id = 'reload_timer', key = 'ShowReloadTimer', section = 'weapons', type = 'boolean', label = 'Show reload timers',
+      description = '[ON] Show reload countdowns. [OFF] Keep RDY / RLD and counts, but hide countdowns.' },
+    { id = 'flare_count', key = 'ShowFlareCount', section = 'weapons', type = 'boolean', label = 'Show flare count',
+      description = '[ON] Show FLR count such as 2/2. [OFF] Show FLR status and timer without the count.' },
     { id = 'unselected_count', key = 'UnselectedCount', section = 'weapons', type = 'boolean', label = 'Count on unselected weapons',
       description = 'Needs Show all weapons. [ON] Every line shows its count. [OFF] Only the selected weapon.' },
     { id = 'hide_empty', key = 'HideEmptyWeapons', section = 'weapons', type = 'boolean', label = 'Hide empty weapons',
@@ -2331,8 +3251,8 @@ local MENU_FIELDS = {
 
 -- One section per camera view, with a switch for each part (see VIEW_ITEMS) and for the sway.
 for _, view in ipairs({
-    { prefix = 'Cockpit', id = 'cockpit', name = 'cockpit view' },
-    { prefix = 'FirstPerson', id = 'first_person', name = 'first-person (HUD only) view' },
+    { prefix = 'Cockpit', id = 'cockpit', name = 'cockpit view', allWeaponsKey = 'CockpitAllWeapons' },
+    { prefix = 'FirstPerson', id = 'first_person', name = 'first-person (HUD only) view', allWeaponsKey = 'FirstPersonAllWeapons' },
 }) do
     for _, item in ipairs(VIEW_ITEMS) do
         MENU_FIELDS[#MENU_FIELDS + 1] = {
@@ -2341,6 +3261,11 @@ for _, view in ipairs({
             description = 'Also show it in the ' .. view.name .. '. It must be on in its own section too.',
         }
     end
+    MENU_FIELDS[#MENU_FIELDS + 1] = {
+        id = view.id .. '_all_weapons', key = view.allWeaponsKey, section = view.id,
+        type = 'boolean', label = 'Show all weapons',
+        description = 'Show MSL and each special weapon separately in the ' .. view.name .. '.',
+    }
     MENU_FIELDS[#MENU_FIELDS + 1] = {
         id = view.id .. '_sway', key = view.prefix .. 'Sway', section = view.id, type = 'boolean',
         label = 'Sway with the HUD',
@@ -2374,6 +3299,15 @@ local function attachSettings()
         or (type(Settings.supportsApi) == 'function' and Settings.supportsApi(1))
     if not compatible then log('Mod Settings found, but its API version is not supported; using config.ini'); return end
 
+    -- Without Enhanced HUD its settings do nothing, so leave them (and their section) out.
+    if not enhancedHudActive then
+        local kept = {}
+        for _, f in ipairs(MENU_FIELDS) do
+            if f.section ~= 'enhanced_hud' then kept[#kept + 1] = f end
+        end
+        MENU_FIELDS = kept
+    end
+
     local features = Settings.features or {}
     local applyMode = features.runtimeApplyMode and 'runtime' or 'mainMenu'
     -- Bring config.ini values the menu can't show (out of range / between steps) onto its grid,
@@ -2384,7 +3318,8 @@ local function attachSettings()
         local s = { id = f.id, label = f.label, description = f.description, type = f.type,
                     default = menuValue(f, cfg[f.key]), applyMode = applyMode,
                     pauseEditable = features.pauseMenu == true or nil,
-                    section = features.sections and f.section or nil }
+                    section = features.sections and f.section or nil,
+                    hiddenWhen = features.conditionalHidden and f.hiddenWhen or nil }
         if f.type == 'number' or f.type == 'integer' then
             s.min, s.max, s.step = f.min, f.max, f.step
             if f.control and features.sliders then s.control = f.control end
@@ -2396,12 +3331,16 @@ local function attachSettings()
 
     local sections = features.sections and {
         { id = 'navigation', label = 'COMPASS AND PITCH LADDER' },
-        { id = 'flight', label = 'FLIGHT DATA' },
-        { id = 'gforce', label = 'G METER AND OVER-G' },
-        { id = 'weapons', label = 'WEAPONS' },
+        { id = 'flight', label = 'FLIGHT DATA (SHARED)' },
+        { id = 'gforce', label = 'G METER AND OVER-G (SHARED)' },
+        { id = 'weapons', label = 'WEAPONS (SHARED)' },
         { id = 'cockpit', label = 'COCKPIT VIEW' },
         { id = 'first_person', label = 'FIRST-PERSON VIEW' },
+        { id = 'enhanced_hud', label = 'ENHANCED HUD',
+          collapsible = features.collapsibleSections and true or nil,
+          defaultExpanded = features.collapsibleSections and false or nil },
     } or nil
+    if sections and not enhancedHudActive then table.remove(sections) end   -- the last one: ENHANCED HUD
 
     local attached, result = pcall(Settings.attach, {
         id = 'ball09.third_person_flight_hud',
@@ -2444,4 +3383,4 @@ do
     if not ok then log('Mod Settings integration failed: ' .. tostring(err)) end
 end
 
-log(string.format('Ready v1.4.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))
+log(string.format('Ready v1.5.0 (%d px tape, %d degrees visible, F7 to place)', WIDTH, cfg.SpanDeg))

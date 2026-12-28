@@ -1,4 +1,4 @@
-FLIGHT HUD ADDITIONS for ACE COMBAT 8 - v1.4.0
+FLIGHT HUD ADDITIONS for ACE COMBAT 8 - v1.5.0
 by 09ball
 
 Adds a heading tape, a pitch ladder, flight data, an over-G warning and weapon status
@@ -11,6 +11,9 @@ REQUIREMENTS
 - UE4SS for ACE COMBAT 8 (tested with v3.0.1)
 - Optional, highly recommended: Simple Mod Settings (AC8ModSettings), for the in-game menu
   https://www.nexusmods.com/acecombat8wingsoftheve/mods/165
+- Optional: Enhanced Cockpit HUD (AC8EnhancedHUD, tested with 0.11.0), for the cockpit
+  visor layout and flight data while looking around
+  https://www.nexusmods.com/acecombat8wingsoftheve/mods/198
 
 
 INSTALL WITH ACE8 MOD LAUNCHER
@@ -34,6 +37,10 @@ INSTALL MANUALLY
 UPDATE
 ------
 Install the new version the same way. From 1.3.0, the mod keeps your settings.
+Updating from 1.4.0: "Show all weapons" now has its own switch for each view.
+Your third-person choice is kept; the cockpit and first-person views start with
+it off (turn it on in their menu sections, or with CockpitAllWeapons = 1 /
+FirstPersonAllWeapons = 1 in config.ini).
 Updating from 1.2.0 or earlier: write down your changed config.ini values first,
 then set them again after the update.
 
@@ -48,7 +55,10 @@ KEYS (during a mission)
 -----------------------
 F9         Show or hide the heading tape
 F8         Show or hide the pitch ladder
-F7         Placement mode (move the heading tape, then the over-G warning, then save)
+F7         Placement mode (move the heading tape, then the over-G warning, then the
+           cockpit A/B box with Enhanced Cockpit HUD, then save; the forward cockpit
+           with Enhanced Cockpit HUD and the first-person view keep their own over-G
+           warning position)
 T/F/G/H    Placement mode: move up / left / down / right
 + / -      Placement mode: bigger / smaller
 R          Placement mode: reset the part
